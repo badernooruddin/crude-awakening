@@ -1,3 +1,204 @@
 {
-"skip": []
+ "skip": [
+  [
+   "cs-dis17",
+   "2026-11-30",
+   "renewable diesel/HVO again after x190"
+  ],
+  [
+   "e43",
+   "2026-11-30",
+   "Brent again after e10"
+  ],
+  [
+   "x066",
+   "2026-11-30",
+   "Brent again after e10; Dubai after cs-ben03"
+  ],
+  [
+   "h01",
+   "2026-11-30",
+   "Brent again after e10"
+  ],
+  [
+   "cs-ben11",
+   "2026-11-30",
+   "WTI again after h19"
+  ],
+  [
+   "e03",
+   "2026-11-30",
+   "WTI again after h19"
+  ],
+  [
+   "m29",
+   "2026-11-30",
+   "template clone of m30 (What is JKM/TTF)"
+  ],
+  [
+   "cs-bld13",
+   "2026-11-30",
+   "EN 228 again after cs-bld10; E10 gives away e36"
+  ],
+  [
+   "cs-bld05",
+   "2026-11-30",
+   "ethanol blending again after e36"
+  ],
+  [
+   "x020",
+   "2026-11-30",
+   "ethanol blend again after e36"
+  ],
+  [
+   "h14",
+   "2026-11-30",
+   "template clone of m21 (X in Saudi best known as)"
+  ],
+  [
+   "m03",
+   "2026-11-30",
+   "OPEC+ again after h15"
+  ],
+  [
+   "e01",
+   "2026-11-30",
+   "OPEC again after m04"
+  ],
+  [
+   "h04",
+   "2026-11-30",
+   "OPEC again after m04"
+  ],
+  [
+   "m07",
+   "2026-11-30",
+   "1973 oil crisis again after m10"
+  ],
+  [
+   "e26",
+   "2026-11-30",
+   "bunkers given away by m26"
+  ],
+  [
+   "x197",
+   "2026-11-30",
+   "methane again after m19; question gives answer"
+  ],
+  [
+   "x105",
+   "2026-11-30",
+   "IMO given away by cs-fo09"
+  ],
+  [
+   "x070",
+   "2026-11-30",
+   "template clone of x073 (crude from which country)"
+  ],
+  [
+   "x071",
+   "2026-11-30",
+   "template clone of x073"
+  ],
+  [
+   "y261113039",
+   "2026-11-30",
+   "template clone of x073"
+  ],
+  [
+   "cs-dis01",
+   "2026-11-30",
+   "jet fuel spec again after cs-dis06"
+  ],
+  [
+   "x165",
+   "2026-11-30",
+   "Iraq-Kuwait 1990 war again after x176"
+  ],
+  [
+   "x158",
+   "2026-11-30",
+   "template clone of w261112216 (which company leads)"
+  ],
+  [
+   "w261112064",
+   "2026-11-30",
+   "template clone of x067 (main export grades)"
+  ],
+  [
+   "w261112063",
+   "2026-11-30",
+   "template clone of x067"
+  ],
+  [
+   "y261113042",
+   "2026-11-30",
+   "template clone of x067"
+  ],
+  [
+   "x005",
+   "2026-11-30",
+   "alkylation again after m12"
+  ],
+  [
+   "x080",
+   "2026-11-30",
+   "Brent again after e10"
+  ],
+  [
+   "x072",
+   "2026-11-30",
+   "template clone of x073 (crude from which country); Kazakhstan after h10"
+  ],
+  [
+   "w261112193",
+   "2026-11-30",
+   "CCS/CCUS again after e45"
+  ],
+  [
+   "cs-dis07",
+   "2026-11-30",
+   "EN 590 spec again after cs-dis09"
+  ],
+  [
+   "x074",
+   "2026-11-30",
+   "template clone of x073"
+  ],
+  [
+   "x163",
+   "2026-11-30",
+   "Standard Oil again after x162"
+  ],
+  [
+   "x082",
+   "2026-11-30",
+   "OPEC again after m04"
+  ],
+  [
+   "cs-dis02",
+   "2026-11-30",
+   "Jet A-1 spec again after cs-dis06"
+  ],
+  [
+   "y261114042",
+   "2026-11-30",
+   "template clone of x073"
+  ],
+  [
+   "cs-ben05",
+   "2026-11-30",
+   "Dubai benchmark again after cs-ben03"
+  ],
+  [
+   "w261112109",
+   "2026-11-30",
+   "template clone of w261112079 (What is a X spread) in same set"
+  ],
+  [
+   "cs-bld03",
+   "2026-11-30",
+   "same fact as cs-bld13 (E10 oxygen); ethanol after e36"
+  ]
+ ]
 }
