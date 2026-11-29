@@ -27,11 +27,13 @@ def must_replace(s, old, new, what):
 core = r("daily-core.js")
 core, n = re.subn(r'const LAUNCH = "\d{4}-\d{2}-\d{2}";', 'const LAUNCH = "%s";' % LAUNCH, core, count=1)
 if n != 1: sys.exit("build_gh: LAUNCH line not found")
+core += "\n" + r("gh_topics.js")   # topic-aware scheduler (replaces buildSchedule from GH_TOPIC_FROM)
 
 d = r("daily.html")
 for k, f in [("BANK", "bank.js"), ("DAILYBANK", "dbq.js"), ("BATCH1", "batch1.js"), ("BATCH2", "batch2.js")]:
     d = must_replace(d, "/*%s*/" % k, r(f), k)
 d = must_replace(d, "/*CORE*/", core, "CORE")
+d = must_replace(d, "QBY = q; POOLS = pools(DB, list);", "QBY = q; POOLS = pools(DB, list); setTopics(QBY, list);", "topics hook")
 
 # 1) Firebase sign-in + database instead of claude.use("db") / claude.use("user")
 OLD_INIT = '''    if (window.claude && claude.use) {
@@ -140,7 +142,8 @@ ADAPTER = r'''<script src="https://www.gstatic.com/firebasejs/%(sdk)s/firebase-a
   });
   // Extra question batches: published as static files in the repo (docs/bank/*.json) by the daily top-up,
   // merged with any bank/* docs in Firestore. The game appends batches in (added, id) order, so past sets never change.
-  const repoBank = () => fetch("bank/index.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {batches: []})
+  const repoSkip = () => fetch("bank/skip.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {}).then(j => setSkips(j && j.skip)).catch(() => {});
+  const repoBank = () => repoSkip().then(() => fetch("bank/index.json", {cache: "no-cache"})).then(r => r.ok ? r.json() : {batches: []})
     .then(ix => Promise.all((ix.batches || []).map(f => fetch("bank/" + f).then(r => r.ok ? r.json() : null).catch(() => null))))
     .then(list => list.filter(b => b && b.id && b.added && Array.isArray(b.items))).catch(() => []);
   const bankCol = ref => ({

@@ -278,7 +278,8 @@ textarea.share{font-family:inherit}
   });
   // Extra question batches: published as static files in the repo (docs/bank/*.json) by the daily top-up,
   // merged with any bank/* docs in Firestore. The game appends batches in (added, id) order, so past sets never change.
-  const repoBank = () => fetch("bank/index.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {batches: []})
+  const repoSkip = () => fetch("bank/skip.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {}).then(j => setSkips(j && j.skip)).catch(() => {});
+  const repoBank = () => repoSkip().then(() => fetch("bank/index.json", {cache: "no-cache"})).then(r => r.ok ? r.json() : {batches: []})
     .then(ix => Promise.all((ix.batches || []).map(f => fetch("bank/" + f).then(r => r.ok ? r.json() : null).catch(() => null))))
     .then(list => list.filter(b => b && b.id && b.added && Array.isArray(b.items))).catch(() => []);
   const bankCol = ref => ({
@@ -1220,6 +1221,10 @@ const GH_TOPIC_FROM = "2026-11-30", GH_TOPIC_WIN = 21, GH_TOPIC_DF_UPTO = "2026-
 const GH_GEN = new Set(("data measure standard under can many light heavy between has much low long month after maximum run more option these such not out make day lower large number state set time average have new limit against share must if over start com major test call typical carry happen minimum range above fall volume form position short size other group no near you since became show part commonly three kind keep total below added stop type lead small while base need take without their raise rise level refer may close flat gap moving load space scale change hold early tend so plus like extra based existing deep zero highest annual designed m b t d c en co al ratio period line risk quality physical delivered delivery buy sell buying selling sold buyer seller trade trading traded trader pays daily weekly monthly basi rate cost value high higher lighter medium mass kg tonne bbl million produced producing produc produce production processing proces operation stand mainly mean year made roughly about point pric price product company country unit us did up before well world natural approximate fully loaded very").split(" "));
 const GH_STOP = new Set("the a an of to in and or is which what for on by at as with from its it that this be are was were how does do most per one two who when where why than into used use called name known typically usually main largest first most often best describes refers term s".split(" "));
 let TOPIC = null;
+// Questions retired from a given day on (docs/bank/skip.json, kept by the nightly repeat audit): [[id, fromDate, reason], ...].
+// Only days from fromDate are affected, so sets already played never change.
+let GH_SKIP = {};
+function setSkips(list){ GH_SKIP = {}; (Array.isArray(list) ? list : []).forEach(x => { if (Array.isArray(x) && typeof x[0] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x[1] || "") && x[1] >= GH_TOPIC_FROM) GH_SKIP[x[0]] = GH_SKIP[x[0]] && GH_SKIP[x[0]] < x[1] ? GH_SKIP[x[0]] : x[1]; }); SCHED.sig = ""; }
 function ghTokens(q){
   const t = (String(q[3] || "") + " " + String((q[4] || [])[0] || "")).toLowerCase().split(/[\s\/\-–(),.?:;'"’]+/)
     .map(w => w.replace(/₂/g, "2").replace(/[^a-z0-9]/g, "")).filter(w => w && !GH_STOP.has(w) && !/^\d+$/.test(w))
@@ -1260,7 +1265,7 @@ function buildSchedule(P, upto){
     const ids = [], cats = {}, on = !!TOPIC && k >= GH_TOPIC_FROM;
     let ix = null, acro = 0;
     if (on) { const from = addDays(k, -GH_TOPIC_WIN), rec = []; Object.keys(days).forEach(d => { if (d >= from) days[d].forEach(x => rec.push(x)); }); ix = ghIndex(rec); }
-    const fits = id => !on || (!(TOPIC[id] && TOPIC[id].acro && acro >= GH_ACRO_MAX) && !ghClash(id, ix));
+    const fits = id => !on || (!(GH_SKIP[id] && k >= GH_SKIP[id]) && !(TOPIC[id] && TOPIC[id].acro && acro >= GH_ACRO_MAX) && !ghClash(id, ix));
     MIXES[mixOn(k)].forEach(lv => {
       const order = {0: [0, 3, 2, 1], 1: [1, 2, 3, 0], 2: [2, 3, 1, 0], 3: [3, 2, 1, 0]}[lv];
       let pick = null;
@@ -1275,7 +1280,7 @@ function buildSchedule(P, upto){
         pick = pick || first; if (pick) break;
       }
       if (!pick && on) { // nothing unrelated left: ignore topics rather than repeat a question
-        for (const l of order) { pick = (P[l] || []).find(id => !served.has(id) && !ids.includes(id)); if (pick) break; }
+        for (const l of order) { pick = (P[l] || []).find(id => !served.has(id) && !ids.includes(id) && !(GH_SKIP[id] && k >= GH_SKIP[id])); if (pick) break; }
       }
       if (!pick) {
         const L = P[lv] && P[lv].length ? P[lv] : P[3];
