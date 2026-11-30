@@ -199,6 +199,126 @@
    "cs-bld03",
    "2026-11-30",
    "same fact as cs-bld13 (E10 oxygen); ethanol after e36"
+  ],
+  [
+   "e20",
+   "2026-12-01",
+   "octane again after cs-bld06"
+  ],
+  [
+   "x019",
+   "2026-12-01",
+   "octane again after cs-bld06"
+  ],
+  [
+   "x176",
+   "2026-12-01",
+   "Kuwait given away by h08 the day before"
+  ],
+  [
+   "y261112013",
+   "2026-12-01",
+   "ethanol blending (E15) again after e36"
+  ],
+  [
+   "cs-ngl08",
+   "2026-12-01",
+   "template clone of m33 (capacity of VLCC/VLGC)"
+  ],
+  [
+   "w261112198",
+   "2026-12-01",
+   "template clone of x045 (fuel oil acronym stand for)"
+  ],
+  [
+   "x084",
+   "2026-12-01",
+   "WTI again after h19"
+  ],
+  [
+   "w261112143",
+   "2026-12-01",
+   "hydrogen electrolysis again after m37"
+  ],
+  [
+   "x065",
+   "2026-12-01",
+   "template clone of cs-ben09 (crude quality, same answer medium sour)"
+  ],
+  [
+   "y261112045",
+   "2026-12-01",
+   "template clone of x073 (crude from which country)"
+  ],
+  [
+   "y261115045",
+   "2026-12-01",
+   "template clone of x073 (crude from which country)"
+  ],
+  [
+   "x083",
+   "2026-12-01",
+   "template clone of x073 (crude from which country)"
+  ],
+  [
+   "y261116040",
+   "2026-12-01",
+   "template clone of x073 (crude from which country)"
+  ],
+  [
+   "x174",
+   "2026-12-01",
+   "template clone of x173 (oil major merger)"
+  ],
+  [
+   "w261112038",
+   "2026-12-01",
+   "biodiesel blending in diesel again after cs-dis09"
+  ],
+  [
+   "w261112150",
+   "2026-12-01",
+   "same fact as e50 (refinery main product, gasoline)"
+  ],
+  [
+   "x016",
+   "2026-12-01",
+   "template clone of w261112210 (which is usually more valuable)"
+  ],
+  [
+   "w261112181",
+   "2026-12-01",
+   "template clone of w261112215 (LNG complex in which country)"
+  ],
+  [
+   "y261113099",
+   "2026-12-01",
+   "template clone of w261112215 (LNG project in which country)"
+  ],
+  [
+   "cs-bld19",
+   "2026-12-01",
+   "octane again after cs-bld06"
+  ],
+  [
+   "w261112233",
+   "2026-12-01",
+   "octane again after cs-bld06; Bahrain after h07"
+  ],
+  [
+   "y261114045",
+   "2026-12-01",
+   "Brent again after e10"
+  ],
+  [
+   "y261116044",
+   "2026-12-01",
+   "Forties again after y261112042"
+  ],
+  [
+   "y261112052",
+   "2026-12-01",
+   "Brent again after e10"
   ]
  ]
 }
