@@ -384,6 +384,51 @@
    "y261112034",
    "2026-12-02",
    "Ethylene derivatives again after w261112049"
+  ],
+  [
+   "x173",
+   "2026-12-03",
+   "ExxonMobil again 14 days after h11 (answer ExxonMobil)"
+  ],
+  [
+   "m36",
+   "2026-12-03",
+   "template clone of m35 (US shale basin location)"
+  ],
+  [
+   "x034",
+   "2026-12-03",
+   "gasoil again 12 days after cs-der10"
+  ],
+  [
+   "cs-dis09",
+   "2026-12-03",
+   "EN spec limit clone of cs-bld10 (EN 228) within 30 days"
+  ],
+  [
+   "x018",
+   "2026-12-03",
+   "RON again 12 days after cs-bld06"
+  ],
+  [
+   "y261117097",
+   "2026-12-03",
+   "carbon leakage/CBAM again after x184"
+  ],
+  [
+   "w261112214",
+   "2026-12-03",
+   "Btu/MMBtu unit again 20 days after cs-gas09"
+  ],
+  [
+   "x006",
+   "2026-12-03",
+   "refinery hydrogen again 9 days after cs-ref01"
+  ],
+  [
+   "x014",
+   "2026-12-03",
+   "refinery hydrogen again 9 days after cs-ref01"
   ]
  ]
 }
