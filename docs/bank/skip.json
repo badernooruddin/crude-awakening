@@ -429,6 +429,156 @@
    "x014",
    "2026-12-03",
    "refinery hydrogen again 9 days after cs-ref01"
+  ],
+  [
+   "x067",
+   "2026-12-04",
+   "Iraq again after m34 and m22"
+  ],
+  [
+   "cs-der05",
+   "2026-12-04",
+   "options again after x089"
+  ],
+  [
+   "h08",
+   "2026-12-04",
+   "largest-oilfield ranking again after h09"
+  ],
+  [
+   "h07",
+   "2026-12-04",
+   "Standard Oil again after x162"
+  ],
+  [
+   "x166",
+   "2026-12-04",
+   "Texas again after m35"
+  ],
+  [
+   "x060",
+   "2026-12-04",
+   "Texas again after m35"
+  ],
+  [
+   "m11",
+   "2026-12-04",
+   "FCC again after cs-fo07"
+  ],
+  [
+   "w261112049",
+   "2026-12-04",
+   "ethylene again after cs-ngl02"
+  ],
+  [
+   "w261112043",
+   "2026-12-04",
+   "IMO ship emissions again after cs-fo09"
+  ],
+  [
+   "x149",
+   "2026-12-04",
+   "shale reservoirs again after cs-ups03"
+  ],
+  [
+   "y261118012",
+   "2026-12-04",
+   "shale gas again after m13 and cs-ups03"
+  ],
+  [
+   "x128",
+   "2026-12-04",
+   "kWh again after y261118010"
+  ],
+  [
+   "e14",
+   "2026-12-04",
+   "contango/backwardation again after cs-der01"
+  ],
+  [
+   "m28",
+   "2026-12-04",
+   "template clone of cs-ups04 (1P/2P reserves)"
+  ],
+  [
+   "w261112128",
+   "2026-12-04",
+   "OPEC again after m04"
+  ],
+  [
+   "x157",
+   "2026-12-04",
+   "Texas again after m35"
+  ],
+  [
+   "y261119034",
+   "2026-12-04",
+   "Iraq/Basrah grades again after m34"
+  ],
+  [
+   "x181",
+   "2026-12-04",
+   "OPEC again after m04"
+  ],
+  [
+   "cs-bld16",
+   "2026-12-04",
+   "octane/RON again after cs-bld06"
+  ],
+  [
+   "y261125026",
+   "2026-12-04",
+   "asphaltenes again after cs-cru11"
+  ],
+  [
+   "y261116026",
+   "2026-12-04",
+   "bunkering again after m26"
+  ],
+  [
+   "y261112063",
+   "2026-12-04",
+   "LR tanker classes again after cs-frt04"
+  ],
+  [
+   "y261112035",
+   "2026-12-04",
+   "template clone of x054 (X mainly used to make what)"
+  ],
+  [
+   "w261112066",
+   "2026-12-04",
+   "WTI again after h19"
+  ],
+  [
+   "y261114039",
+   "2026-12-04",
+   "Iraq again after m34"
+  ],
+  [
+   "y261115042",
+   "2026-12-04",
+   "Kazakh crude (CPC) again after h10"
+  ],
+  [
+   "y261112073",
+   "2026-12-04",
+   "template clone of y261112069 (which day is report released)"
+  ],
+  [
+   "w261112191",
+   "2026-12-04",
+   "Iraq again after m34"
+  ],
+  [
+   "y261112014",
+   "2026-12-04",
+   "ethanol/RON again after e36 and cs-bld06"
+  ],
+  [
+   "w261112286",
+   "2026-12-04",
+   "Anglo-Persian/D'Arcy again after x167"
   ]
  ]
 }
