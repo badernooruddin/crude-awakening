@@ -37,7 +37,7 @@
     dialog('<b>Organiser dashboard</b><p class="note">Loading…</p>');
     try { await admLoad(); admRender(); } catch (e) { logErr("admin load", e); dialog('<b>Organiser dashboard</b><p class="note">Couldn\'t load the data. Check your connection.</p>'); }
   }
-  const tabsHtml = () => '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px">' + [["today", "Today"], ["players", "Players"], ["questions", "Questions"], ["errors", "Errors"], ["notice", "Notice"]].map(t =>
+  const tabsHtml = () => '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px">' + [["today", "Today"], ["insights", "Insights"], ["player", "Player"], ["players", "Manage"], ["questions", "Questions"], ["errors", "Errors"], ["notice", "Notice"]].map(t =>
     '<button class="btn sec" data-adm-tab="' + t[0] + '" style="display:inline-block;width:auto;padding:7px 11px;font-size:13px' + (ADM.tab === t[0] ? ';border-color:var(--sun)' : '') + '">' + t[1] + '</button>').join("") + '</div>';
   const tbl = (head, rows) => '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr>' + head.map(h => '<th style="text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap">' + h + '</th>').join("") + '</tr>' +
     rows.map(r => '<tr>' + r.map(c => '<td style="padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top">' + c + '</td>').join("") + '</tr>').join("") + '</table></div>';
@@ -91,7 +91,7 @@
     h += '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr>' + ["Player", "Days", "Streak", "Total", "Last"].map(x => '<th style="text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)">' + x + '</th>').join("") + '</tr>' +
       rows.map(r => {
         const id = esc(r.p.id), armed = ADM.arm;
-        return '<tr><td ' + td + '><b>' + esc(r.p.name) + '</b><br><span class="note">' + esc(r.p.dept || "") + ((r.p.uids || []).length ? ' · ' + (r.p.uids.length + 1) + ' devices' : '') + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
+        return '<tr><td ' + td + '><a href="#" data-adm-player="' + id + '"><b>' + esc(r.p.name) + '</b></a><br><span class="note">' + esc(r.p.dept || "") + ((r.p.uids || []).length ? ' · ' + (r.p.uids.length + 1) + ' devices' : '') + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
           '<tr><td colspan="5" style="padding:0 2px 6px;border-bottom:1px solid var(--line)">' + smallBtn("Edit", 'data-adm-edit="' + id + '"') + (r.p.days && r.p.days[k] ? smallBtn(armed === "reset:" + r.p.id ? "Tap again to confirm" : "Let replay today", 'data-adm-reset="' + id + '"') : "") + smallBtn(armed === "del:" + r.p.id ? "Tap again to confirm" : "Remove", 'data-adm-del="' + id + '"') + '</td></tr>';
       }).join("") + '</table></div>';
     h += '<p class="note" style="margin-top:10px">“Let replay today” clears today\'s attempt so that player can play the set again (use it for genuine technical problems). “Remove” deletes the player and their scores.</p>';
@@ -136,7 +136,7 @@
   }
 
   async function admRender(){
-    const body = ADM.tab === "players" ? viewPlayers() : ADM.tab === "questions" ? await viewQuestions() : ADM.tab === "errors" ? viewErrors() : ADM.tab === "notice" ? await viewNotice() : viewToday();
+    const body = ADM.tab === "insights" ? await viewInsights() : ADM.tab === "player" ? await viewPlayer() : ADM.tab === "players" ? viewPlayers() : ADM.tab === "questions" ? await viewQuestions() : ADM.tab === "errors" ? viewErrors() : ADM.tab === "notice" ? await viewNotice() : viewToday();
     const o = dialog('<b>Organiser dashboard</b>' + tabsHtml() + '<div id="adm-body">' + body + '</div>');
     o.firstChild.style.maxWidth = "680px"; o.firstChild.style.maxHeight = "88vh"; o.firstChild.style.overflow = "auto";
     const ec = document.getElementById("adm-editcard");
@@ -151,6 +151,7 @@
   async function admAct(t){
     const ds = t.dataset, k = TODAY();
     try {
+      if (ds.admPlayer) { ADM.tab = "player"; ADM.pid = ds.admPlayer; return admRender(); }
       if (ds.admTab) { ADM.tab = ds.admTab; ADM.edit = null; ADM.arm = null; return admRender(); }
       if (ds.admSort) { ADM.sort = ds.admSort; return admRender(); }
       if (ds.admCsv) return csv();
@@ -191,7 +192,8 @@
       }
     } catch (e) { logErr("admin action", e); const b = document.getElementById("adm-body"); if (b) b.insertAdjacentHTML("afterbegin", '<p class="note" style="color:#ff8a8a">That didn\'t work (' + esc(e && e.code || "error") + '). Try again.</p>'); }
   }
-  document.addEventListener("click", e => { const t = e.target && e.target.closest && e.target.closest("[data-adm-tab],[data-adm-sort],[data-adm-csv],[data-adm-edit],[data-adm-cancel],[data-adm-save],[data-adm-reset],[data-adm-del],[data-adm-unflag],[data-adm-clearerrs],[data-adm-notice],[data-adm-dnote],[data-adm-dnote-clear]"); if (t) admAct(t); });
+  document.addEventListener("change", e => { if (e.target && e.target.id === "adm-pick") { ADM.pid = e.target.value; admRender(); } });
+  document.addEventListener("click", e => { if (e.target && e.target.closest && e.target.closest("[data-adm-player]")) e.preventDefault(); const t = e.target && e.target.closest && e.target.closest("[data-adm-player],[data-adm-tab],[data-adm-sort],[data-adm-csv],[data-adm-edit],[data-adm-cancel],[data-adm-save],[data-adm-reset],[data-adm-del],[data-adm-unflag],[data-adm-clearerrs],[data-adm-notice],[data-adm-dnote],[data-adm-dnote-clear]"); if (t) admAct(t); });
 
   // Daily note under the title: config/note-YYYY-MM-DD (London date), switches over at midnight
   let NOTEDAY = null, NOTEOFF = null;

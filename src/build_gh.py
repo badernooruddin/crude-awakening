@@ -317,7 +317,7 @@ ADAPTER = r'''<script src="https://www.gstatic.com/firebasejs/%(sdk)s/firebase-a
 })();
 </script>
 ''' % {"sdk": SDK, "cfg": cfg}
-ADAPTER = ADAPTER.replace("/*ADMIN*/", r("gh_admin.js"), 1)
+ADAPTER = ADAPTER.replace("/*ADMIN*/", r("gh_admin.js") + r("gh_insights.js"), 1)
 FOOT = '<div class="wrap" id="app"></div>\n<div id="orgfoot" style="text-align:center;font-size:12px;opacity:.55;margin:18px 0 28px"></div>\n'
 d = must_replace(d, '<div class="wrap" id="app"></div>\n', FOOT + ADAPTER, "app div")
 d = must_replace(d, '<style>', '<style>\n#orgfoot a{color:inherit}', "style tag")
