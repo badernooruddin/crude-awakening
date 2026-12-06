@@ -609,6 +609,31 @@
    "m06",
    "2026-12-05",
    "same fact as cs-ben03 (Oman/Dubai benchmark for Asia)"
+  ],
+  [
+   "x046",
+   "2026-12-07",
+   "HSFO 3.5% given away by cs-fo09; VLSFO x045 10 days earlier"
+  ],
+  [
+   "e11",
+   "2026-12-07",
+   "Henry Hub = US gas given away by e25"
+  ],
+  [
+   "x108",
+   "2026-12-07",
+   "laytime after laycan y261112062 and demurrage cs-frt08"
+  ],
+  [
+   "y261112002",
+   "2026-12-07",
+   "sour/H2S again a day after w261112240"
+  ],
+  [
+   "y261119071",
+   "2026-12-07",
+   "lighter/heavier template clone of y261115063 and e04"
   ]
  ]
 }
