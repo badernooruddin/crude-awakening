@@ -644,6 +644,31 @@
    "w261112199",
    "2026-12-08",
    "HFO as ship fuel again 4 days after y261118032 (shipping runs on fuel oil)"
+  ],
+  [
+   "e05",
+   "2026-12-09",
+   "sour again 3 days after w261112240 (sour gas = H2S)"
+  ],
+  [
+   "w261112207",
+   "2026-12-09",
+   "EIA again 20 days after cs-dat01"
+  ],
+  [
+   "x172",
+   "2026-12-09",
+   "Iran oil history again 11 days after x164 (Iranian Revolution)"
+  ],
+  [
+   "w261112130",
+   "2026-12-09",
+   "Iran oil history again 11 days after x164"
+  ],
+  [
+   "cs-cru04",
+   "2026-12-09",
+   "sweet/sour again 3 days after w261112240"
   ]
  ]
 }
