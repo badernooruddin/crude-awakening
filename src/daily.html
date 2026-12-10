@@ -356,7 +356,7 @@ function boardsCard(B, showToday){
   let rows = [];
   if (S.tab === "today") {
     if (!B.today.length) return h + '<div class="note">Nobody has finished today yet. Be the first!</div></div>';
-    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.today.n + '/10 · ' + (r.today.ms / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
+    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.today.n + '/10 right in ' + (r.today.okMs / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
   } else if (S.tab === "week") {
     if (!B.week.length) return h + '<div class="note">No scores in the last 7 days yet.</div></div>';
     rows = B.week.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.weekPlayed + '/7 days played</span></td><td class="sc">' + fmt(r.week) + '</td></tr>');

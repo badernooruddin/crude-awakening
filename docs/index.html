@@ -1374,7 +1374,7 @@ function points(ok, ms, streak) {
   const b = streak >= 2 ? Math.min(100 * (streak - 1), 400) : 0;
   return {p: base + b, b};
 }
-function tally(a) { let sc = 0, n = 0, ms = 0; (a || []).forEach(x => { sc += x.p || 0; if (x.ok) n++; ms += x.ms || 0; }); return {sc, n, ms}; }
+function tally(a) { let sc = 0, n = 0, ms = 0, okMs = 0; (a || []).forEach(x => { sc += x.p || 0; if (x.ok) { n++; okMs += x.ms || 0; } ms += x.ms || 0; }); return {sc, n, ms, okMs}; } // okMs: time on correct answers, the only time that scores
 
 // Streak with one free missed day ("freeze") per ISO week.
 function isoWeek(k) { const t = new Date(keyToUTC(k)); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day + 3); const fy = new Date(Date.UTC(t.getUTCFullYear(), 0, 4)); return t.getUTCFullYear() + "-" + Math.round(((t - fy) / 864e5 - 3 + ((fy.getUTCDay() + 6) % 7)) / 7 + 1); }
@@ -1994,7 +1994,7 @@ function boardsCard(B, showToday){
   let rows = [];
   if (S.tab === "today") {
     if (!B.today.length) return h + '<div class="note">Nobody has finished today yet. Be the first!</div></div>';
-    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.today.n + '/10 · ' + (r.today.ms / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
+    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.today.n + '/10 right in ' + (r.today.okMs / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
   } else if (S.tab === "week") {
     if (!B.week.length) return h + '<div class="note">No scores in the last 7 days yet.</div></div>';
     rows = B.week.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.weekPlayed + '/7 days played</span></td><td class="sc">' + fmt(r.week) + '</td></tr>');

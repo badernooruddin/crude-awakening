@@ -111,7 +111,7 @@ function points(ok, ms, streak) {
   const b = streak >= 2 ? Math.min(100 * (streak - 1), 400) : 0;
   return {p: base + b, b};
 }
-function tally(a) { let sc = 0, n = 0, ms = 0; (a || []).forEach(x => { sc += x.p || 0; if (x.ok) n++; ms += x.ms || 0; }); return {sc, n, ms}; }
+function tally(a) { let sc = 0, n = 0, ms = 0, okMs = 0; (a || []).forEach(x => { sc += x.p || 0; if (x.ok) { n++; okMs += x.ms || 0; } ms += x.ms || 0; }); return {sc, n, ms, okMs}; } // okMs: time on correct answers, the only time that scores
 
 // Streak with one free missed day ("freeze") per ISO week.
 function isoWeek(k) { const t = new Date(keyToUTC(k)); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day + 3); const fy = new Date(Date.UTC(t.getUTCFullYear(), 0, 4)); return t.getUTCFullYear() + "-" + Math.round(((t - fy) / 864e5 - 3 + ((fy.getUTCDay() + 6) % 7)) / 7 + 1); }
