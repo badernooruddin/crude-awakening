@@ -709,6 +709,21 @@
    "w261112039",
    "2026-12-10",
    "diesel ignition again after e21"
+  ],
+  [
+   "w261112155",
+   "2026-12-11",
+   "Template clone of cs-bld10 (EN 228 max sulphur, 2026-11-29): same spec, property swapped"
+  ],
+  [
+   "x114",
+   "2026-12-11",
+   "Same subject (EIA) as cs-dat02 in the same 2026-12-24 set"
+  ],
+  [
+   "x092",
+   "2026-12-11",
+   "Same subject (CFTC COT report) as y261112069 on 2026-12-14"
   ]
  ]
 }
