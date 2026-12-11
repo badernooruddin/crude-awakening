@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crude Awakening · export trial data</title>
+<meta name="robots" content="noindex">
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1b2330}button{font:inherit;padding:10px 16px;border-radius:8px;border:0;background:#f26b21;color:#fff;font-weight:700;cursor:pointer}pre{background:#f3f4f6;padding:10px;border-radius:8px;white-space:pre-wrap}</style>
+<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js"></script>
+</head><body>
+<h2>Export Crude Awakening trial data</h2>
+<p>For the move to the company server. Sign in with the organiser Google account, then download one JSON file with every player, set swap, setting, flag and error report. Nothing is changed or deleted.</p>
+<button id="go">Sign in and download</button>
+<pre id="log"></pre>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyBnHXmY96GrebuaN17Hwrd4gxPRjKCjDls",authDomain:"crude-awakening-trial.firebaseapp.com",projectId:"crude-awakening-trial",storageBucket:"crude-awakening-trial.firebasestorage.app",messagingSenderId:"182339202148",appId:"1:182339202148:web:22dd8f5730760103650371"});
+const log = t => document.getElementById("log").textContent += t + "\n";
+document.getElementById("go").onclick = async () => {
+  try {
+    const auth = firebase.auth(), fs = firebase.firestore();
+    if (!auth.currentUser || auth.currentUser.isAnonymous) await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+    log("Signed in as " + auth.currentUser.email);
+    const out = {exported: new Date().toISOString(), project: "crude-awakening-trial", collections: {}};
+    for (const c of ["players", "schedule", "config", "flags", "errs", "bank"]) {
+      try {
+        const s = await fs.collection(c).get();
+        out.collections[c] = {}; s.docs.forEach(d => out.collections[c][d.id] = d.data());
+        log(c + ": " + s.size);
+      } catch (e) { log(c + ": not readable (" + (e.code || e) + ")" + (c === "flags" || c === "errs" ? " — is this the organiser account?" : "")); }
+    }
+    const blob = new Blob([JSON.stringify(out, null, 1)], {type: "application/json"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = "crude-awakening-export-" + out.exported.slice(0, 10) + ".json"; a.click();
+    log("Downloaded. Give this file to whoever runs the import on the company server (server/README.md).");
+  } catch (e) { log("Failed: " + (e.code || e.message || e)); }
+};
+</script>
+</body></html>
