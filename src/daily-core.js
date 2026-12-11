@@ -1,5 +1,5 @@
 // Crude Awakening core logic (no DOM): dates, schedule, scoring, leaderboards, streaks.
-const LAUNCH = "2026-11-12";
+const LAUNCH = "2026-11-12";   // replaced at build time with Day 1 from src/launch.txt
 const QTIME = 20000;
 // Difficulty mixes (d: 1 easy, 2 medium, 3 hard, 0 specialist). Organisers pick one in settings.
 const MIXES = {
@@ -46,7 +46,7 @@ function pools(DB, batches) {
   const seen = new Set(DB.map(q => q[0]));
   (batches || []).slice().sort((a, b) => (a.added + a.id < b.added + b.id ? -1 : 1)).forEach(bt => {
     const add = {0: [], 1: [], 2: [], 3: []};
-    (bt.items || []).forEach(it => { const d = it[1]; QCAT[it[0]] = it[2]; if (d >= 0 && d <= 3 && !seen.has(it[0]) && live(it[0])) { seen.add(it[0]); add[d].push(it[0]); } });
+    (bt.items || []).forEach(it => { const d = it[1]; QCAT[it[0]] = it[2]; if (d >= 0 && d <= 3 && !seen.has(it[0]) && live(it[0])) { seen.add(it[0]); add[d].push(it[0]); VT_ADDED[it[0]] = bt.added; } });
     for (const d in add) { add[d].sort((a, b) => mixh("ca|" + a) - mixh("ca|" + b)); p[d] = p[d].concat(add[d]); }
   });
   return p;
@@ -132,26 +132,31 @@ function streak(days, today) {
   return n;
 }
 
-// players: [{id, name, dept, days}]
+// The score store sends each player's older history in a compact form ({agg, old}; see server/README.md).
+// Put the played days back as placeholders so streaks work; their scores are already in agg.
+function expandPlayer(x){
+  if (!x || !x.old || typeof x.old.bits !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.old.from || "")) return x;
+  const days = Object.assign({}, x.days); let k = x.old.from;
+  for (let i = 0; i < x.old.bits.length; i++) { if (x.old.bits[i] === "1" && !days[k]) days[k] = {done: true, old: true}; k = addDays(k, 1); }
+  const y = Object.assign({}, x, {days}); delete y.old; return y;
+}
+// A day's totals: from its answers when the record has them, else from the summary the score store sends.
+function dayTally(x){ return Array.isArray(x.a) ? tally(x.a) : {sc: x.sc || 0, n: x.n || 0, ms: 0, okMs: 0}; }
+// players: [{id, name, days, agg?}]. Pass only the players who may appear on the boards (hidden ones are left out by the caller).
 function boards(players, today) {
   const week = Array.from({length: 7}, (_, i) => addDays(today, -i));
   const rows = players.map(p => {
     const d = p.days || {};
-    const t = d[today] && d[today].done ? tally(d[today].a) : null;
-    let wk = 0, wkPlayed = 0; week.forEach(k => { if (d[k] && d[k].done) { wk += tally(d[k].a).sc; wkPlayed++; } });
-    let tot = 0, played = 0, best = 0; Object.keys(d).forEach(k => { if (d[k] && d[k].done) { const s = tally(d[k].a).sc; tot += s; played++; best = Math.max(best, s); } });
-    return {id: p.id, name: p.name || "Player", dept: p.dept || "Other", today: t, inProgress: !!(d[today] && !d[today].done), week: wk, weekPlayed: wkPlayed, avg: played ? Math.round(tot / played) : 0, played, best, streak: streak(d, today)};
+    const t = d[today] && d[today].done ? dayTally(d[today]) : null;
+    let wk = 0, wkPlayed = 0; week.forEach(k => { if (d[k] && d[k].done) { wk += dayTally(d[k]).sc; wkPlayed++; } });
+    let tot = 0, played = 0, best = 0; Object.keys(d).forEach(k => { if (d[k] && d[k].done && !d[k].old) { const s = dayTally(d[k]).sc; tot += s; played++; best = Math.max(best, s); } });
+    if (p.agg) { tot += p.agg.tot || 0; played += p.agg.played || 0; best = Math.max(best, p.agg.best || 0); }
+    return {id: p.id, name: p.name || "Player", today: t, inProgress: !!(d[today] && !d[today].done), week: wk, weekPlayed: wkPlayed, avg: played ? Math.round(tot / played) : 0, played, best, streak: streak(d, today)};
   });
   const today_ = rows.filter(r => r.today).sort((a, b) => b.today.sc - a.today.sc || a.today.ms - b.today.ms);
   const week_ = rows.filter(r => r.weekPlayed).sort((a, b) => b.week - a.week);
   const all_ = rows.filter(r => r.played).sort((a, b) => ((b.played >= 3) - (a.played >= 3)) || b.avg - a.avg);
-  const depts = {};
-  rows.forEach(r => {
-    const x = depts[r.dept] = depts[r.dept] || {dept: r.dept, players: 0, todaySum: 0, todayN: 0, weekSum: 0};
-    x.players++; if (r.today) { x.todaySum += r.today.sc; x.todayN++; } x.weekSum += r.week;
-  });
-  const teams = Object.values(depts).map(x => ({dept: x.dept, players: x.players, todayAvg: x.todayN ? Math.round(x.todaySum / x.todayN) : 0, todayN: x.todayN, weekAvg: Math.round(x.weekSum / x.players)})).sort((a, b) => b.todayAvg - a.todayAvg || b.weekAvg - a.weekAvg);
-  return {rows, today: today_, week: week_, all: all_, teams, inProgress: rows.filter(r => r.inProgress).length};
+  return {rows, today: today_, week: week_, all: all_, inProgress: rows.filter(r => r.inProgress).length};
 }
 
 if (typeof module !== "undefined") module.exports = {LAUNCH, QTIME, PATTERN, londonParts, todayKey, addDays, dayNum, secsToMidnight, pools, defaultIds, orders, daySet, points, tally, streak, boards, hash};

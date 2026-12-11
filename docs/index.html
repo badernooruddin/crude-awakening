@@ -238,7 +238,7 @@ textarea.share{font-family:inherit}
 // Company build: the game's database is the internal score store (server/server.mjs API), and
 // players are identified by the company sign-in in front of the site (no external services).
 // Provides a small Firestore-style "fs" so the organiser dashboard code (gh_admin.js, gh_insights.js)
-// runs unchanged. Live updates are polled.
+// runs unchanged. Live updates are polled; the player's own record is updated on the page as it is written.
 (function(){
   const API = (window.CA_API || "api").replace(/\/$/, "");
   const POLL = {players: 15000, schedule: 60000, flags: 30000, doc: 60000};
@@ -288,7 +288,8 @@ textarea.share{font-family:inherit}
     const u = "/col/" + enc(col);
     const ref = {
       id: col,
-      get: async () => snapCol(await call("GET", u)),
+      // the organiser dashboard reads players in full (every answer); the server gives that to organisers only
+      get: async () => snapCol(await call("GET", u + (col === "players" ? "?full=1" : ""))),
       add: async data => { const j = await call("POST", u, data); return docRef(col + "/" + j.id); },
       limit: () => ref,
       onSnapshot: (ok, bad) => watch(() => call("GET", u), POLL[col] || 30000, j => ok(snapCol(j)), bad)
@@ -310,29 +311,111 @@ textarea.share{font-family:inherit}
       }
     }
   };
+  // The player's own record: a write shows on the page at once (as it did with the trial's live database) rather
+  // than at the next poll, and a poll that was already on its way when the player answered can't roll the page back.
+  // Without this, a player who had just joined or finished would see the old state for up to 15 seconds.
+  const OWN = {doc: null, writes: 0, lastDone: 0, server: [], emit: null};
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const isMap = v => v && typeof v === "object" && !Array.isArray(v);
+  const deepMerge = (t, s) => { Object.keys(s).forEach(k => { if (isMap(s[k]) && isMap(t[k])) deepMerge(t[k], s[k]); else t[k] = s[k]; }); return t; };   // same rule as the server
+  function emitPlayers(){
+    if (!OWN.emit) return;
+    const docs = OWN.server.filter(x => x.id !== ME.uid).map(x => ({id: x.id, data: () => x.data}));
+    if (OWN.doc) docs.push({id: ME.uid, data: () => OWN.doc});
+    OWN.emit({docs});
+  }
+  function watchPlayers(ok, bad){
+    OWN.emit = ok;
+    let fails = 0, last = null;
+    (async function loop(){
+      for (;;) {
+        if (!document.hidden || last === null) {
+          const t0 = Date.now();
+          try {
+            // records arrive compact (recent days, plus totals for older ones); scores before Day 1 are left out once the game is open
+            const j = await call("GET", "/col/players?since=" + (todayKey() < LAUNCH ? "" : LAUNCH)); fails = 0;
+            OWN.server = (j.docs || []).map(x => ({id: x.id, data: expandPlayer(x.data)}));
+            // take the server's copy of the own record only if no write of ours was under way during this poll
+            if (!OWN.writes && t0 > OWN.lastDone) { const m = OWN.server.find(x => x.id === ME.uid); OWN.doc = m ? m.data : null; }
+            const s = JSON.stringify([OWN.server.filter(x => x.id !== ME.uid), OWN.doc]);
+            if (s !== last) { last = s; emitPlayers(); }
+          } catch (e) { if (++fails === 3 && bad) bad(e); }
+        }
+        await sleep(POLL.players);
+      }
+    })();
+    return () => {};
+  }
+  async function writeOwn(merge, data, send){
+    OWN.doc = merge && OWN.doc ? deepMerge(clone(OWN.doc), clone(data)) : clone(data);
+    OWN.writes++; emitPlayers();
+    try { return await send(); }
+    finally {
+      OWN.writes--; OWN.lastDone = Date.now();
+      // a finished set or a changed "hide" setting moves the day's totals: fetch them now, not at the next poll
+      if (statsPoke && data && ("hide" in data || Object.values(data.days || {}).some(d => d && d.done))) statsPoke();
+    }
+  }
+  const own = ref => ref.parent.id === "players" && ME && ref.id === ME.uid;
   const wrapDoc = ref => ({
-    set: data => retry("set " + ref.parent.id, () => ref.set(data)),
-    update: patch => retry("update " + ref.parent.id, () => ref.set(patch, {merge: true})),   // game's update = deep merge
+    set: data => own(ref) ? writeOwn(false, data, () => retry("set players", () => ref.set(data))) : retry("set " + ref.parent.id, () => ref.set(data)),
+    // the game's update = deep merge
+    update: patch => own(ref) ? writeOwn(true, patch, () => retry("update players", () => ref.set(patch, {merge: true}))) : retry("update " + ref.parent.id, () => ref.set(patch, {merge: true})),
     delete: () => ref.delete(),
     onSnapshot: (ok, bad) => ref.onSnapshot(ok, bad)
   });
-  // Team renamed: "Commercial" is now "Biz Dev" (older player records may still store the old name)
-  const teamFix = x => (x && x.dept === "Commercial" ? Object.assign({}, x, {dept: "Biz Dev"}) : x);
-  window.GH_TEAMFIX = teamFix;
+  const teamFix = x => x;   // the Vitol build has no teams (kept so the organiser dashboard code runs unchanged)
   const wrapCol = ref => ({
     add: data => ref.add(data),
-    onSnapshot: (ok, bad) => ref.onSnapshot(s => ok({docs: s.docs.map(x => ({id: x.id, data: () => (ref.id === "players" ? teamFix(x.data()) : x.data())}))}), bad)
+    onSnapshot: (ok, bad) => ref.id === "players" ? watchPlayers(ok, bad) : ref.onSnapshot(s => ok({docs: s.docs.map(x => ({id: x.id, data: () => x.data()}))}), bad)
   });
-  // Question batches are static files next to the page (docs/bank/*.json), written by the scheduled question job.
-  const repoSkip = () => fetch("bank/skip.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {}).then(j => setSkips(j && j.skip)).catch(() => {});
-  const repoBank = () => repoSkip().then(() => fetch("bank/index.json", {cache: "no-cache"})).then(r => r.ok ? r.json() : {batches: []})
-    .then(ix => Promise.all((ix.batches || []).map(f => fetch("bank/" + f).then(r => r.ok ? r.json() : null).catch(() => null))))
-    .then(list => list.filter(b => b && b.id && b.added && Array.isArray(b.items))).catch(() => []);
+  // Day totals worked out by the server, including players who hide their result: {day, n, avg, rank?, of?}
+  let statsPoke = null;
+  function watchStats(dayFn, ok){
+    let last = null;
+    (async function loop(){
+      for (;;) {
+        if (!document.hidden || last === null) {
+          try { const j = await call("GET", "/stats/" + enc(dayFn())); const s = JSON.stringify(j); if (s !== last) { last = s; ok(j); } } catch (e) {}
+        }
+        await new Promise(r => { const t = setTimeout(r, 20000); statsPoke = () => { clearTimeout(t); r(); }; });
+      }
+    })();
+  }
+  // Question batches are static files next to the page (docs/bank/*.json), written by the scheduled question job,
+  // with the retired list (skip.json), the category tags (tags.json), the difficulty setting (settings.json) and
+  // the sets already published (sets.json). The day's set comes from all of them, so EVERY file must load:
+  // a browser that missed one could build a different set from everyone else's. Any failure rejects and the
+  // load is tried again.
+  const getJson = (u, o) => fetch(u, o).then(r => { if (!r.ok) throw err("unavailable", u + " " + r.status); return r.json(); });
+  const repoBank = async () => {
+    const [skip, tags, ix, sets, settings] = await Promise.all(["skip", "tags", "index", "sets", "settings"].map(f => getJson("bank/" + f + ".json", {cache: "no-cache"})));
+    const list = await Promise.all((ix.batches || []).map(f => getJson("bank/" + f)));
+    if (list.some(b => !(b && b.id && b.added && Array.isArray(b.items)))) throw err("unavailable", "bad batch file");
+    setSkips(skip && skip.skip); setTags(tags); setSets(sets); setSettings(settings);
+    return list;
+  };
+  let bankOk = null, bankBad = null, bankBusy = false;
+  async function loadBank(){
+    if (bankBusy || !bankOk) return;
+    bankBusy = true;
+    for (let i = 0; ; i++) {
+      try {
+        const list = await repoBank();
+        bankBusy = false;
+        return bankOk({docs: list.map(b => ({id: b.id, data: () => ({added: b.added, items: b.items})}))});
+      } catch (e) {
+        if (i === 2) { logErr("bank", e); if (bankBad) bankBad(e); }
+        await sleep(Math.min(30000, 2000 * (i + 1)));
+      }
+    }
+  }
+  window.CA_RELOAD_BANK = loadBank;   // the page calls this when the London day changes
   const bankCol = () => ({
     add: () => Promise.reject(err("permission-denied")),
-    onSnapshot: ok => { repoBank().then(list => ok({docs: list.map(b => ({id: b.id, data: () => ({added: b.added, items: b.items})}))})); return () => {}; }
+    onSnapshot: (ok, bad) => { bankOk = ok; bankBad = bad; loadBank(); return () => {}; }
   });
-  const db = {doc: p => wrapDoc(fs.doc(p)), collection: p => p === "bank" ? bankCol() : wrapCol(fs.collection(p))};
+  const db = {doc: p => wrapDoc(fs.doc(p)), collection: p => p === "bank" ? bankCol() : wrapCol(fs.collection(p)), stats: watchStats};
 
   let OWNER = false, ME = null;
   const isOwner = () => OWNER;
@@ -427,15 +510,15 @@ textarea.share{font-family:inherit}
     h += '<p class="note" style="margin:14px 0 6px"><b>Players per day (last 14 days)</b></p><div style="display:flex;align-items:flex-end;gap:3px;height:80px">' +
       days.map((d, i) => '<div title="' + d + ': ' + counts[i] + '" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%"><span style="font-size:10px;opacity:.7">' + (counts[i] || "") + '</span><div style="width:100%;height:' + Math.max(2, 60 * counts[i] / mx) + 'px;background:var(--sun);border-radius:3px 3px 0 0;opacity:' + (d === k ? 1 : .6) + '"></div></div>').join("") +
       '</div><div style="display:flex;justify-content:space-between" class="note"><span>' + days[0].slice(5) + '</span><span>today</span></div>';
-    // teams
-    const teams = {}; P.forEach(p => { const t = teams[p.dept || "Other"] = teams[p.dept || "Other"] || {n: 0, today: 0, sc: []}; t.n++; if (played(p, k)) { t.today++; t.sc.push(scoreOf(p, k)); } });
-    h += '<p class="note" style="margin:14px 0 6px"><b>Teams</b></p>' + tbl(["Team", "Players", "Played today", "Avg today"], Object.keys(teams).sort().map(t => [esc(t), teams[t].n, teams[t].today, teams[t].sc.length ? fmt(teams[t].sc.reduce((a, b) => a + b, 0) / teams[t].sc.length) : "–"]));
+    // players who hide their result: off the boards, still in the day's average
+    const hid = P.filter(p => p.hide);
+    h += '<p class="note" style="margin:14px 0 6px"><b>Hidden results</b></p><p class="note" style="margin:0">' + (hid.length ? hid.length + ' of ' + P.length + ' players hide their result (' + hid.filter(p => played(p, k)).length + ' played today). Only organisers see them, here and under Manage.' : 'Nobody hides their result.') + '</p>';
     // watch list
     const flags = [];
     inprog.forEach(p => { const d = p.days[k]; if (d.st && Date.now() - d.st > 15 * 60000) flags.push(esc(p.name) + ' started today\'s set ' + ago(d.st) + ' and didn\'t finish (left mid-game or lost connection).'); });
     done.forEach(p => { const a = p.days[k].a || []; const ms = a.length ? a.reduce((s, x) => s + (x.ms || 0), 0) / a.length : 0; if (a.length >= 10 && ms < 1500 && (p.days[k].n || 0) >= 9) flags.push(esc(p.name) + ' answered ' + p.days[k].n + '/10 right in ' + (ms / 1000).toFixed(1) + 's per question on average. Unusually fast.'); });
     const groups = {}; P.forEach(p => { const n = nkey(p.name); (groups[n] = groups[n] || []).push(p); });
-    Object.values(groups).filter(g => g.length > 1).forEach(g => flags.push(g.length + ' entries called "' + esc(g[0].name) + '". Possible duplicates: use Merge.'));
+    Object.values(groups).filter(g => g.length > 1).forEach(g => flags.push(g.length + ' entries called "' + esc(g[0].name) + '". Possible duplicates.'));
     h += '<p class="note" style="margin:14px 0 6px"><b>Worth a look</b></p>' + (flags.length ? '<ul style="margin:0;padding-left:18px;font-size:13px">' + flags.map(f => '<li style="margin:4px 0">' + f + '</li>').join("") + '</ul>' : '<p class="note">Nothing unusual today.</p>');
     return h;
   }
@@ -448,15 +531,14 @@ textarea.share{font-family:inherit}
     let edit = '';
     if (ADM.edit) {
       const p = ADM.players.find(x => x.id === ADM.edit);
-      if (p) edit = '<div class="card" id="adm-editcard" style="margin:0 0 12px;border-color:var(--sun)"><b>Edit ' + esc(p.name) + '</b><p class="note" style="margin:8px 0 4px">Display name</p><input class="in" id="adm-name" maxlength="24" value="' + esc(p.name) + '"><p class="note" style="margin:8px 0 4px">Team</p><select class="in" id="adm-dept">' +
-        ["Trading", "Research", "Operations", "Engineering", "Biz Dev", "Finance", "Other"].map(t => '<option' + (t === p.dept ? " selected" : "") + '>' + t + '</option>').join("") + '</select><button class="btn" data-adm-save="' + esc(p.id) + '" style="margin-top:10px">Save</button><button class="btn sec" data-adm-cancel="1" style="margin-top:6px">Cancel</button></div>';
+      if (p) edit = '<div class="card" id="adm-editcard" style="margin:0 0 12px;border-color:var(--sun)"><b>Edit ' + esc(p.name) + '</b><p class="note" style="margin:8px 0 4px">Display name</p><input class="in" id="adm-name" maxlength="24" value="' + esc(p.name) + '"><button class="btn" data-adm-save="' + esc(p.id) + '" style="margin-top:10px">Save</button><button class="btn sec" data-adm-cancel="1" style="margin-top:6px">Cancel</button></div>';
     }
-    let h = edit + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="note">Sort:</span>' + [["last", "Last played"], ["name", "Name"], ["total", "Total score"], ["streak", "Streak"], ["days", "Days played"]].map(s => smallBtn((ADM.sort === s[0] ? "● " : "") + s[1], 'data-adm-sort="' + s[0] + '"')).join("") + smallBtn("⬇ Export CSV", 'data-adm-csv="1"') + smallBtn("Merge duplicates", 'id="mrgopen"') + '</div>';
+    let h = edit + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="note">Sort:</span>' + [["last", "Last played"], ["name", "Name"], ["total", "Total score"], ["streak", "Streak"], ["days", "Days played"]].map(s => smallBtn((ADM.sort === s[0] ? "● " : "") + s[1], 'data-adm-sort="' + s[0] + '"')).join("") + smallBtn("⬇ Export CSV", 'data-adm-csv="1"') + '</div>';
     const td = 'style="padding:5px 6px;vertical-align:top"';
     h += '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr>' + ["Player", "Days", "Streak", "Total", "Last"].map(x => '<th style="text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)">' + x + '</th>').join("") + '</tr>' +
       rows.map(r => {
         const id = esc(r.p.id), armed = ADM.arm;
-        return '<tr><td ' + td + '><a href="#" data-adm-player="' + id + '"><b>' + esc(r.p.name) + '</b></a><br><span class="note">' + esc(r.p.dept || "") + ((r.p.uids || []).length ? ' · ' + (r.p.uids.length + 1) + ' devices' : '') + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
+        return '<tr><td ' + td + '><a href="#" data-adm-player="' + id + '"><b>' + esc(r.p.name) + '</b></a><br><span class="note">' + (r.p.hide ? "hides result" : "") + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
           '<tr><td colspan="5" style="padding:0 2px 6px;border-bottom:1px solid var(--line)">' + smallBtn("Edit", 'data-adm-edit="' + id + '"') + (r.p.days && r.p.days[k] ? smallBtn(armed === "reset:" + r.p.id ? "Tap again to confirm" : "Let replay today", 'data-adm-reset="' + id + '"') : "") + smallBtn(armed === "del:" + r.p.id ? "Tap again to confirm" : "Remove", 'data-adm-del="' + id + '"') + '</td></tr>';
       }).join("") + '</table></div>';
     h += '<p class="note" style="margin-top:10px">“Let replay today” clears today\'s attempt so that player can play the set again (use it for genuine technical problems). “Remove” deletes the player and their scores.</p>';
@@ -508,8 +590,8 @@ textarea.share{font-family:inherit}
     if (ec) { try { ec.scrollIntoView({block: "start"}); } catch (e) {} const n = document.getElementById("adm-name"); if (n) { n.focus(); n.select && n.select(); } }
   }
   function csv(){
-    const k = TODAY(), rows = [["name", "team", "joined", "days_played", "total_score", "streak", "last_played", "today_score"]];
-    ADM.players.forEach(p => { const ds = daysOf(p).filter(d => p.days[d].done); rows.push([p.name, p.dept || "", p.joined ? new Date(p.joined).toISOString().slice(0, 10) : "", ds.length, ds.reduce((s, d) => s + scoreOf(p, d), 0), strk(p), ds[ds.length - 1] || "", played(p, k) ? scoreOf(p, k) : ""]); });
+    const k = TODAY(), rows = [["name", "hides_result", "joined", "days_played", "total_score", "streak", "last_played", "today_score"]];
+    ADM.players.forEach(p => { const ds = daysOf(p).filter(d => p.days[d].done); rows.push([p.name, p.hide ? "yes" : "no", p.joined ? new Date(p.joined).toISOString().slice(0, 10) : "", ds.length, ds.reduce((s, d) => s + scoreOf(p, d), 0), strk(p), ds[ds.length - 1] || "", played(p, k) ? scoreOf(p, k) : ""]); });
     const text = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.download = "crude-awakening-players-" + k + ".csv"; document.body.appendChild(a); a.click(); a.remove();
   }
@@ -523,10 +605,10 @@ textarea.share{font-family:inherit}
       if (ds.admEdit) { ADM.edit = ds.admEdit; ADM.arm = null; return admRender(); }
       if (ds.admCancel) { ADM.edit = null; return admRender(); }
       if (ds.admSave) {
-        const name = (document.getElementById("adm-name").value || "").trim().slice(0, 24), dept = document.getElementById("adm-dept").value;
+        const name = (document.getElementById("adm-name").value || "").trim().slice(0, 24);
         if (!name) return;
-        if (ADM.players.some(p => p.id !== ds.admSave && nkey(p.name) === nkey(name))) { t.insertAdjacentHTML("afterend", '<p class="note">Another player already uses that name. Merge them instead.</p>'); return; }
-        await retry("admin edit", () => fs.doc("players/" + ds.admSave).set({name, dept}, {merge: true}));
+        if (ADM.players.some(p => p.id !== ds.admSave && nkey(p.name) === nkey(name))) { t.insertAdjacentHTML("afterend", '<p class="note">Another player already uses that name.</p>'); return; }
+        await retry("admin edit", () => fs.doc("players/" + ds.admSave).set({name}, {merge: true}));
         ADM.edit = null; await admLoad(); return admRender();
       }
       if (ds.admReset) {
@@ -615,7 +697,7 @@ textarea.share{font-family:inherit}
   const LVLN = {1: "Easy", 2: "Medium", 3: "Hard", 0: "Expert"};
   async function qmeta(){
     if (ADM.qmeta) return ADM.qmeta;
-    const m = {}, put = q => { if (q && q[0] && !m[q[0]]) { const text = String(q[3] || ""), ans = String((q[4] || [])[0] || ""); m[q[0]] = {t: text, ans, d: q[1], cat: q[2], subj: SUBJECTS.filter(s => s[1].test(text + " " + ans)).map(s => s[0])}; } };
+    const m = {}, put = q => { if (q && q[0] && !m[q[0]]) { const text = String(q[3] || ""), ans = String((q[4] || [])[0] || ""); m[q[0]] = {t: text, ans, d: q[1], cat: vtCat(q[0]), subj: SUBJECTS.filter(s => s[1].test(text + " " + ans)).map(s => s[0])}; } };
     try { buildDailyBank(BANK).forEach(put); } catch (e) {}
     const items = it => { try { put(batchToDaily(it)); } catch (e) {} };
     try { [BATCH1, BATCH2].forEach(b => (b.items || []).forEach(items)); } catch (e) {}
@@ -623,7 +705,7 @@ textarea.share{font-family:inherit}
     try { const s = await fs.collection("bank").get(); s.docs.forEach(d => ((d.data() || {}).items || []).forEach(items)); } catch (e) {}
     return (ADM.qmeta = m);
   }
-  const catName = c => (typeof DCATS === "object" && DCATS[c]) || c || "Other";
+  const catName = c => VT_CATS[c] || c || "Other";
   // Flatten every answer: {pid, day, id, ok, ms, to (timed out), j (position)}
   function answers(){
     const out = [];
@@ -776,12 +858,6 @@ textarea.share{font-family:inherit}
     const cats = grp(x => [catName((M[x.id] || {}).cat)]), subs = grp(x => (M[x.id] || {}).subj || []).filter(r => r.n >= 5);
     h += '<p class="note" style="margin:14px 0 4px"><b>Where the group struggles</b> (lowest first)</p>' + tbl(["Category", "Answers", "Right", ""], cats.map(r => [esc(r.k), r.n, pc(r.r), bar(r.r)]));
     if (subs.length) h += '<p class="note" style="margin:10px 0 4px"><b>By subject</b> (5+ answers)</p>' + tbl(["Subject", "Answers", "Right", ""], subs.map(r => [esc(r.k), r.n, pc(r.r), bar(r.r)]));
-    // team x category
-    const teams = [...new Set(P.map(p => p.dept || "Other"))].sort(), cl = cats.map(c => c.k).sort(), tc = {};
-    all.forEach(x => { const p = P.find(y => y.id === x.pid); if (!p) return; const key = (p.dept || "Other") + "|" + catName((M[x.id] || {}).cat); const s = tc[key] = tc[key] || {n: 0, ok: 0}; s.n++; if (x.ok) s.ok++; });
-    const cell = s => { if (!s || s.n < 3) return '<span class="note">·</span>'; const r = s.ok / s.n; return '<span style="display:inline-block;min-width:34px;text-align:center;border-radius:4px;padding:1px 3px;background:' + (r >= .75 ? "#cfeee2" : r >= .55 ? "var(--panel2)" : "#f7d4d3") + '">' + Math.round(100 * r) + '</span>'; };
-    const tUsed = teams.filter(t => cl.some(c => tc[t + "|" + c]));
-    if (tUsed.length) h += '<p class="note" style="margin:14px 0 4px"><b>Teams by category</b> (% right; green 75+, red under 55; · fewer than 3 answers)</p>' + tbl(["Category"].concat(tUsed.map(esc)), cl.map(c => [esc(c)].concat(tUsed.map(t => cell(tc[t + "|" + c])))));
     // repeat topics across everyone
     let rp = 0, rok = 0, fr = 0, fok = 0, learned = 0, missedFirst = 0;
     P.forEach(p => { repeatInfo(all.filter(x => x.pid === p.id), M).forEach(x => { if (x.prev) { rp++; if (x.ok) rok++; if (!x.prev.ok) { missedFirst++; if (x.ok) learned++; } } else { fr++; if (x.ok) fok++; } }); });
@@ -1167,7 +1243,9 @@ const DAILY_NEW = [
 // Reused from Crack Spread (mainstream enough): medium and hard pools
 const REUSE_MED = ["ref04","bld10","bld16","dis09","fo01","fo08","fo09","ngl04","ngl07","cru04","cru06","ben11","der01","der02","der05","der06","der08","der13","frt02","frt03","frt08","frt11","dat01","dat03","dat04","dat12","gas01","gas02","gas03","gas04","ups04","ups08"];
 const REUSE_HARD = ["ref01","ref02","ref06","ref09","bld05","bld06","bld14","bld15","bld17","bld19","dis06","dis10","dis11","fo02","ngl05","cru02","cru13","ben01","der10","der12","frt04","frt05","dat02","ups02","ups05"];
-const CS_TO_D = {GEN:"GEO",ENT:"ENT",REF:"REF",BLD:"REF",DIS:"REF",FO:"SHP",NGL:"REF",CRU:"IND",BEN:"MKT",DER:"MKT",FRT:"SHP",DAT:"MKT",GAS:"GAS",UPS:"UPS"};
+const CS_TO_D = {GEN:"GEO",ENT:"ENT",REF:"REF",BLD:"REF",DIS:"REF",FO:"SHP",NGL:"REF",CRU:"IND",BEN:"MKT",DER:"MKT",FRT:"SHP",DAT:"MKT",GAS:"GAS",UPS:"UPS",
+  // Vitol build: the nine categories new batches are written in (see vitol_sched.js); the real category comes from vtCat()
+  TRD:"MKT",MKT:"MKT",SHP:"SHP",PRD:"REF",CRF:"REF",GLP:"GAS",FIN:"MKT",CTM:"ENT",UHG:"GEO"};
 
 function buildDailyBank(BANK){
   const by = {}; BANK.forEach(q => by[q[0]] = q);
@@ -1177,12 +1255,12 @@ function buildDailyBank(BANK){
   return out.map(x => { const d = fixD(x[0], x[1]); return d === x[1] ? x : [x[0], d].concat(x.slice(2)); });
 }
 // Shared batches use the unified format [id, csCat, tA, tT, dailyDiff, q, opts, expl]
-function batchToDaily(item){ return [item[0], fixD(item[0], item[4]), CS_TO_D[item[1]] || "IND", item[5], item[6], item[7]]; }
+function batchToDaily(item){ VT_RAW[item[0]] = item[1]; return [item[0], fixD(item[0], item[4]), CS_TO_D[item[1]] || "IND", item[5], item[6], item[7]]; }
 function batchToCS(item){ return [item[0], item[1], item[2], item[3], item[5], item[6], item[7]]; }
 if (typeof module !== "undefined") module.exports = {DAILY_NEW, DCATS, buildDailyBank, batchToDaily, batchToCS, CS_TO_D};
 
 // Crude Awakening core logic (no DOM): dates, schedule, scoring, leaderboards, streaks.
-const LAUNCH = "2026-11-23";
+const LAUNCH = "2099-01-01";   // replaced at build time with Day 1 from src/launch.txt
 const QTIME = 20000;
 // Difficulty mixes (d: 1 easy, 2 medium, 3 hard, 0 specialist). Organisers pick one in settings.
 const MIXES = {
@@ -1229,7 +1307,7 @@ function pools(DB, batches) {
   const seen = new Set(DB.map(q => q[0]));
   (batches || []).slice().sort((a, b) => (a.added + a.id < b.added + b.id ? -1 : 1)).forEach(bt => {
     const add = {0: [], 1: [], 2: [], 3: []};
-    (bt.items || []).forEach(it => { const d = it[1]; QCAT[it[0]] = it[2]; if (d >= 0 && d <= 3 && !seen.has(it[0]) && live(it[0])) { seen.add(it[0]); add[d].push(it[0]); } });
+    (bt.items || []).forEach(it => { const d = it[1]; QCAT[it[0]] = it[2]; if (d >= 0 && d <= 3 && !seen.has(it[0]) && live(it[0])) { seen.add(it[0]); add[d].push(it[0]); VT_ADDED[it[0]] = bt.added; } });
     for (const d in add) { add[d].sort((a, b) => mixh("ca|" + a) - mixh("ca|" + b)); p[d] = p[d].concat(add[d]); }
   });
   return p;
@@ -1315,26 +1393,31 @@ function streak(days, today) {
   return n;
 }
 
-// players: [{id, name, dept, days}]
+// The score store sends each player's older history in a compact form ({agg, old}; see server/README.md).
+// Put the played days back as placeholders so streaks work; their scores are already in agg.
+function expandPlayer(x){
+  if (!x || !x.old || typeof x.old.bits !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.old.from || "")) return x;
+  const days = Object.assign({}, x.days); let k = x.old.from;
+  for (let i = 0; i < x.old.bits.length; i++) { if (x.old.bits[i] === "1" && !days[k]) days[k] = {done: true, old: true}; k = addDays(k, 1); }
+  const y = Object.assign({}, x, {days}); delete y.old; return y;
+}
+// A day's totals: from its answers when the record has them, else from the summary the score store sends.
+function dayTally(x){ return Array.isArray(x.a) ? tally(x.a) : {sc: x.sc || 0, n: x.n || 0, ms: 0, okMs: 0}; }
+// players: [{id, name, days, agg?}]. Pass only the players who may appear on the boards (hidden ones are left out by the caller).
 function boards(players, today) {
   const week = Array.from({length: 7}, (_, i) => addDays(today, -i));
   const rows = players.map(p => {
     const d = p.days || {};
-    const t = d[today] && d[today].done ? tally(d[today].a) : null;
-    let wk = 0, wkPlayed = 0; week.forEach(k => { if (d[k] && d[k].done) { wk += tally(d[k].a).sc; wkPlayed++; } });
-    let tot = 0, played = 0, best = 0; Object.keys(d).forEach(k => { if (d[k] && d[k].done) { const s = tally(d[k].a).sc; tot += s; played++; best = Math.max(best, s); } });
-    return {id: p.id, name: p.name || "Player", dept: p.dept || "Other", today: t, inProgress: !!(d[today] && !d[today].done), week: wk, weekPlayed: wkPlayed, avg: played ? Math.round(tot / played) : 0, played, best, streak: streak(d, today)};
+    const t = d[today] && d[today].done ? dayTally(d[today]) : null;
+    let wk = 0, wkPlayed = 0; week.forEach(k => { if (d[k] && d[k].done) { wk += dayTally(d[k]).sc; wkPlayed++; } });
+    let tot = 0, played = 0, best = 0; Object.keys(d).forEach(k => { if (d[k] && d[k].done && !d[k].old) { const s = dayTally(d[k]).sc; tot += s; played++; best = Math.max(best, s); } });
+    if (p.agg) { tot += p.agg.tot || 0; played += p.agg.played || 0; best = Math.max(best, p.agg.best || 0); }
+    return {id: p.id, name: p.name || "Player", today: t, inProgress: !!(d[today] && !d[today].done), week: wk, weekPlayed: wkPlayed, avg: played ? Math.round(tot / played) : 0, played, best, streak: streak(d, today)};
   });
   const today_ = rows.filter(r => r.today).sort((a, b) => b.today.sc - a.today.sc || a.today.ms - b.today.ms);
   const week_ = rows.filter(r => r.weekPlayed).sort((a, b) => b.week - a.week);
   const all_ = rows.filter(r => r.played).sort((a, b) => ((b.played >= 3) - (a.played >= 3)) || b.avg - a.avg);
-  const depts = {};
-  rows.forEach(r => {
-    const x = depts[r.dept] = depts[r.dept] || {dept: r.dept, players: 0, todaySum: 0, todayN: 0, weekSum: 0};
-    x.players++; if (r.today) { x.todaySum += r.today.sc; x.todayN++; } x.weekSum += r.week;
-  });
-  const teams = Object.values(depts).map(x => ({dept: x.dept, players: x.players, todayAvg: x.todayN ? Math.round(x.todaySum / x.todayN) : 0, todayN: x.todayN, weekAvg: Math.round(x.weekSum / x.players)})).sort((a, b) => b.todayAvg - a.todayAvg || b.weekAvg - a.weekAvg);
-  return {rows, today: today_, week: week_, all: all_, teams, inProgress: rows.filter(r => r.inProgress).length};
+  return {rows, today: today_, week: week_, all: all_, inProgress: rows.filter(r => r.inProgress).length};
 }
 
 if (typeof module !== "undefined") module.exports = {LAUNCH, QTIME, PATTERN, londonParts, todayKey, addDays, dayNum, secsToMidnight, pools, defaultIds, orders, daySet, points, tally, streak, boards, hash};
@@ -1424,6 +1507,180 @@ function buildSchedule(P, upto){
   }
   return days;
 }
+
+
+// ---- Vitol build: schedule by category quota, fresh from Day 1 (replaces buildSchedule and setTopics above) ----
+// Every question belongs to one of nine categories shaped around what the company trades. Each day's ten
+// questions follow a fixed category quota and the organiser's difficulty pattern (MIXES). Rules that keep
+// every day already played unchanged when the bank grows:
+//   - a batch becomes eligible the day AFTER its "added" date, so replaying an earlier day never sees it;
+//   - a question retired in skip.json is dropped only from its date onwards;
+//   - quotas change only by adding a dated line to VT_QUOTAS; tags (docs/bank/tags.json) never change after Day 1.
+const VT_CATS = {TRD: "Physical trading & contracts", MKT: "Benchmarks, derivatives & risk", SHP: "Shipping & operations",
+  PRD: "Products & blending", CRF: "Crude & refining", GLP: "Gas, LNG & power", FIN: "Finance, credit & compliance",
+  CTM: "Carbon, transition & metals", UHG: "Upstream, history & general"};
+const VT_ORDER = ["TRD", "MKT", "SHP", "PRD", "CRF", "GLP", "FIN", "CTM", "UHG"];
+// Questions per day by category: [[fromDate, [odd days (#1, #3, …), even days]], …]. Each day must total 10.
+// Average per day: TRD 2, MKT 1.5, SHP 1.5, PRD 1.5, CRF 1, GLP 1, FIN 0.5, CTM 0.5, UHG 0.5.
+// To change the mix later, ADD a line with a future London date. Never edit a line that is already in use.
+const VT_QUOTAS = [
+  ["0000-00-00", [{TRD: 2, MKT: 2, SHP: 1, PRD: 1, CRF: 1, GLP: 1, FIN: 1, UHG: 1}, {TRD: 2, MKT: 1, SHP: 2, PRD: 2, CRF: 1, GLP: 1, CTM: 1}]]
+];
+// Where a category borrows from when it has nothing left to serve.
+const VT_BORROW = {TRD: ["FIN", "SHP", "MKT"], MKT: ["TRD", "FIN", "CRF"], SHP: ["TRD", "PRD", "CRF"], PRD: ["CRF", "SHP", "GLP"], CRF: ["PRD", "MKT", "SHP"],
+  GLP: ["CTM", "PRD", "MKT"], FIN: ["TRD", "MKT", "SHP"], CTM: ["GLP", "PRD", "UHG"], UHG: ["CRF", "CTM", "GLP"]};
+// Untagged questions (batches written in the old 14 codes, before Day 1): best-effort category.
+const VT_FALL14 = {REF: "CRF", BLD: "PRD", DIS: "PRD", FO: "PRD", NGL: "PRD", CRU: "CRF", BEN: "MKT", DER: "MKT", FRT: "SHP", DAT: "MKT", GAS: "GLP", UPS: "UHG", GEN: "UHG", ENT: "CTM"};
+const VT_FALL8 = {MKT: "MKT", REF: "PRD", UPS: "UHG", GAS: "GLP", SHP: "SHP", GEO: "UHG", ENT: "CTM", IND: "CRF"};
+const VT_ACRO_MAX = 1;    // "What does X stand for?" questions per set
+const VT_TOPIC_MIN = 7;   // days before a related subject may come round again when a category has nothing else
+let VT_TAG = {}, VT_LOW = {}, VT_SEEN = {}, VT_RAW = {}, VT_ADDED = {};
+const VT_PERMS = {};
+VT_QUOTAS.forEach(q => q[1].forEach(day => { let n = 0; for (const c in day) { if (!VT_CATS[c]) throw new Error("VT_QUOTAS: unknown category " + c); n += day[c]; } if (n !== 10) throw new Error("VT_QUOTAS: a day must total 10 questions"); }));
+
+// docs/bank/tags.json: {tags: {CAT: [ids]}, low: [ids], seen: [ids]}
+function setTags(j){
+  VT_TAG = {}; VT_LOW = {}; VT_SEEN = {};
+  const t = (j && j.tags) || {};
+  Object.keys(t).forEach(c => { if (VT_CATS[c] && Array.isArray(t[c])) t[c].forEach(id => { VT_TAG[id] = c; }); });
+  ((j && j.low) || []).forEach(id => { VT_LOW[id] = true; });
+  ((j && j.seen) || []).forEach(id => { VT_SEEN[id] = true; });
+  SCHED.sig = "";
+}
+function vtCat(id){ const r = VT_RAW[id]; return VT_TAG[id] || (VT_CATS[r] ? r : VT_FALL14[r]) || VT_FALL8[QCAT[id]] || "UHG"; }
+function vtLabel(id){ return VT_CATS[vtCat(id)]; }
+function vtQuota(k){ let q = VT_QUOTAS[0][1]; VT_QUOTAS.forEach(x => { if (x[0] <= k) q = x[1]; }); return q[(dayNum(k) + 1) % 2]; }
+// 0 = normal, 1 = low priority (unit engineering, US-domestic detail, site safety, pop culture), 2 = already played in the GitHub trial
+function vtTier(id){ return VT_SEEN[id] ? 2 : VT_LOW[id] ? 1 : 0; }
+function vtJit(s){ return mixh(s) / 4294967296; }
+// All distinct orders of a difficulty pattern (3,150 for the standard mix), built once per pattern.
+function vtPerms(pat){
+  const key = pat.join("");
+  if (VT_PERMS[key]) return VT_PERMS[key];
+  const cnt = {}; pat.forEach(l => { cnt[l] = (cnt[l] || 0) + 1; });
+  const lv = Object.keys(cnt).map(Number), out = [], cur = [];
+  (function go(){ if (cur.length === pat.length) { out.push(cur.slice()); return; } lv.forEach(l => { if (cnt[l]) { cnt[l]--; cur.push(l); go(); cur.pop(); cnt[l]++; } }); })();
+  return (VT_PERMS[key] = out);
+}
+// Give each category slot a difficulty so the day keeps its exact difficulty pattern while each category is drawn
+// down in proportion to what it holds (a category with few easy questions rarely gets an easy slot).
+function vtAssign(cats, pat, stock, k){
+  const w = {}; cats.forEach(c => { if (!w[c]) { w[c] = {}; [0, 1, 2, 3].forEach(d => { const s = stock[c][d]; w[c][d] = [s > 0 ? Math.log(s + 1) + 0.6 * vtJit("vj|" + k + "|" + c + "|" + d) : -40, s > 1 ? Math.log(s) : -40]; }); } });
+  let best = null, bs = -Infinity;
+  vtPerms(pat).forEach(p => {
+    let s = 0;
+    for (let i = 0; i < p.length; i++) s += w[cats[i]][p[i]][i > 0 && cats[i - 1] === cats[i] && p[i - 1] === p[i] ? 1 : 0];
+    if (s > bs + 1e-9) { bs = s; best = p; }
+  });
+  return best;
+}
+// Term weights for the topic check come from the bank as it stood before Day 1, so later batches can't reshuffle a set.
+// Built only when a day actually has to be worked out (most days come ready-made from sets.json).
+let VT_TOPIC_SRC = null;
+function setTopics(qby, batches){ VT_TOPIC_SRC = [qby, batches]; TOPIC = null; SCHED.sig = ""; }
+function vtTopics(){
+  if (TOPIC || !VT_TOPIC_SRC) return;
+  const qby = VT_TOPIC_SRC[0], batches = VT_TOPIC_SRC[1];
+  const late = new Set(); (batches || []).forEach(b => { if (b.added >= LAUNCH) (b.items || []).forEach(it => late.add(it[0])); });
+  const tok = {}, df = {}; let n = 0;
+  Object.keys(qby).forEach(id => { tok[id] = ghTokens(qby[id]); if (!late.has(id)) { n++; tok[id].forEach(w => { df[w] = (df[w] || 0) + 1; }); } });
+  const idf = w => Math.log(n / (df[w] || 1));
+  const T = {};
+  Object.keys(tok).forEach(id => {
+    const v = {}; let s = 0; tok[id].forEach(w => { v[w] = idf(w); s += v[w] * v[w]; }); s = Math.sqrt(s) || 1;
+    const anc = {}; tok[id].forEach(w => { v[w] /= s; if (!GH_GEN.has(w) && (df[w] || 1) <= 60) anc[w] = idf(w); });
+    T[id] = {w: tok[id].filter(w => (df[w] || 1) <= 150), v, anc, acro: /stand for/i.test(String(qby[id][3] || ""))};
+  });
+  TOPIC = T;
+}
+// Retired questions: every dated entry in skip.json counts (the trial build ignored entries before its topic rule began).
+function setSkips(list){ GH_SKIP = {}; (Array.isArray(list) ? list : []).forEach(x => { if (Array.isArray(x) && typeof x[0] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x[1] || "")) GH_SKIP[x[0]] = GH_SKIP[x[0]] && GH_SKIP[x[0]] < x[1] ? GH_SKIP[x[0]] : x[1]; }); SCHED.sig = ""; }
+// Difficulty mix by date, from docs/bank/settings.json: {"mix": [["0000-00-00", "standard"], ["2027-06-01", "hard"]]}.
+// It lives in the repo (not in the organiser dashboard) so the nightly job that publishes each day's set knows it.
+function setSettings(j){ const m = (j && Array.isArray(j.mix) ? j.mix : []).filter(x => Array.isArray(x) && typeof x[0] === "string" && MIXES[x[1]]); setMixHistory(m.length ? m : [["0000-00-00", "standard"]]); const t = todayKey(); setMix(mixOn(t < LAUNCH ? LAUNCH : t)); }
+// Sets already published (docs/bank/sets.json, written each evening by tools/publish-sets.js): {"sets": {"YYYY-MM-DD": [10 ids]}}.
+// A published day is served exactly as recorded, so everyone gets the same ten questions whatever their browser has
+// cached, the page has almost nothing to work out, and a day can never change once it has been played.
+let VT_SETS = {};
+function setSets(j){ VT_SETS = {}; const s = (j && j.sets) || {}; Object.keys(s).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(s[k]) && s[k].length === 10) VT_SETS[k] = s[k].slice(); }); SCHED.sig = ""; }
+// A batch is first used two days after its "added" date: the evening job has by then published the next day's set
+// with the batch in view, however late in the day the batch was pushed.
+function vtOpenOn(id, k){ const a = VT_ADDED[id]; return !(a && a >= addDays(k, -1)) && !(GH_SKIP[id] && k >= GH_SKIP[id]); }
+
+function buildSchedule(P, upto){
+  const served = new Set(); Object.keys(OVERRIDES).forEach(k => { const o = OVERRIDES[k]; if (o && Array.isArray(o.ids)) o.ids.forEach(id => served.add(id)); });
+  Object.keys(VT_SETS).forEach(k => VT_SETS[k].forEach(id => served.add(id)));
+  const days = {}, order = {0: [0, 3, 2, 1], 1: [1, 2, 3], 2: [2, 3, 1], 3: [3, 2, 1]};
+  let cell = null;
+  // cell[category][difficulty][tier] = ids in serving order: the bank as it stood before Day 1 is one well-mixed pool,
+  // later batches follow in the order they were added.
+  const prepare = () => {
+    vtTopics();
+    cell = {}; VT_ORDER.forEach(c => { cell[c] = {}; [0, 1, 2, 3].forEach(d => { cell[c][d] = [[], [], []]; }); });
+    [0, 1, 2, 3].forEach(d => (P[d] || []).forEach(id => { cell[vtCat(id)][d][vtTier(id)].push(id); }));
+    const ep = id => { const a = VT_ADDED[id]; return a && a >= LAUNCH ? a : ""; };
+    VT_ORDER.forEach(c => [0, 1, 2, 3].forEach(d => cell[c][d].forEach(L => L.sort((a, b) => { const x = ep(a), y = ep(b); return x < y ? -1 : x > y ? 1 : (mixh("vt|" + a) - mixh("vt|" + b)) || (a < b ? -1 : 1); }))));
+  };
+  for (let k = LAUNCH; k <= upto; k = addDays(k, 1)) {
+    const o = OVERRIDES[k];
+    if (o && Array.isArray(o.ids) && o.ids.length === 10) { days[k] = o.ids.slice(); continue; }
+    if (VT_SETS[k]) { days[k] = VT_SETS[k].slice(); continue; }
+    if (!cell) prepare();
+    const open = id => !served.has(id) && vtOpenOn(id, k);
+    const pat = MIXES[mixOn(k)], quota = vtQuota(k);
+    const cats = []; VT_ORDER.forEach(c => { for (let i = 0; i < (quota[c] || 0); i++) cats.push(c); });
+    const stock = {}; cats.forEach(c => { if (!stock[c]) { stock[c] = {}; [0, 1, 2, 3].forEach(d => { const L = cell[c][d], n = t => L[t].reduce((s, id) => s + (open(id) ? 1 : 0), 0); stock[c][d] = n(0) + 0.3 * n(1) + 0.05 * n(2); }); } });
+    const lv = vtAssign(cats, pat, stock, k);
+    // Subjects met recently: nothing related within three weeks if possible, and never within one week
+    // unless the only alternative is repeating a question.
+    const recent = n => { const from = addDays(k, -n), rec = []; Object.keys(days).forEach(d => { if (d >= from && d < k) days[d].forEach(x => rec.push(x)); }); return ghIndex(rec); };
+    const ix21 = TOPIC ? recent(GH_TOPIC_WIN) : null, ix7 = TOPIC ? recent(VT_TOPIC_MIN) : null;
+    let acro = 0;
+    const picks = [], taken = id => picks.indexOf(id) >= 0;
+    const base = id => open(id) && !taken(id) && !(TOPIC && TOPIC[id] && TOPIC[id].acro && acro >= VT_ACRO_MAX);
+    const far = id => base(id) && !(TOPIC && ghClash(id, ix21)), week = id => base(id) && !(TOPIC && ghClash(id, ix7));
+    const loose = id => open(id) && !taken(id);
+    const scan = (cs, ds, tiers, ok) => { for (const c of cs) for (const t of tiers) for (const d of ds) { const L = cell[c][d][t]; for (let i = 0; i < L.length; i++) if (ok(L[i])) return L[i]; } return null; };
+    cats.forEach((c, i) => {
+      const d = [lv[i]], ds = order[lv[i]].slice(1), others = VT_BORROW[c].concat(VT_ORDER.filter(x => x !== c && VT_BORROW[c].indexOf(x) < 0)), all = [c].concat(others);
+      const pick =
+        scan([c], d, [0, 1], far) ||          // own category at the slot's level: normal, then low priority
+        scan([c], d, [0, 1], week) ||         //   … a related subject is allowed once a week has passed
+        scan([c], ds, [0, 1], far) ||         // own category at another level
+        scan([c], ds, [0, 1], week) ||
+        scan(others, d, [0, 1], far) ||       // a neighbouring category, then any category
+        scan(others, ds, [0, 1], far) ||
+        scan(others, d.concat(ds), [0, 1], week) ||
+        scan(all, d.concat(ds), [2], far) ||  // questions the GitHub trial already played come last
+        scan(all, d.concat(ds), [2], week) ||
+        scan(all, [0, 1, 2, 3], [0, 1, 2], loose) ||   // nothing unrelated left: ignore subjects rather than repeat a question
+        (() => {                              // everything used: the least recently scheduled
+          const old = new Set(Object.keys(days).slice(-60).flatMap(x => days[x]));
+          const L = (P[lv[i]] && P[lv[i]].length ? P[lv[i]] : P[3]) || [];
+          return L.find(id => !old.has(id) && !taken(id)) || L.find(id => !taken(id));
+        })();
+      picks.push(pick); served.add(pick);
+      if (TOPIC && TOPIC[pick]) { if (TOPIC[pick].acro) acro++; TOPIC[pick].w.forEach(w => { (ix21[w] = ix21[w] || []).push(pick); (ix7[w] = ix7[w] || []).push(pick); }); }
+    });
+    // play order follows the difficulty pattern (easier first); within a level the order is shuffled by date
+    const r = rng(hash("vo|" + k)), by = {}; shuffle(cats.map((c, i) => i), r).forEach(i => { (by[lv[i]] = by[lv[i]] || []).push(picks[i]); });
+    days[k] = pat.map(l => by[l].shift());
+  }
+  return days;
+}
+// Build only as far as asked: a player needs today's set (normally published already); the organiser tools look further ahead.
+function defaultIds(DB, key, P) {
+  P = P || pools(DB);
+  if (key < LAUNCH) key = LAUNCH;
+  const sig = [P[0].length, P[1].length, P[2].length, P[3].length, P[1][0], P[2][0], JSON.stringify(MIXHIST), Object.keys(OVERRIDES).sort().map(k => k + (OVERRIDES[k] && OVERRIDES[k].ids || []).join(",")).join(";")].join("|");
+  if (SCHED.sig !== sig || SCHED.upto < key) {
+    const upto = SCHED.sig === sig && SCHED.upto >= LAUNCH ? addDays(key, 30) : key;
+    SCHED.days = buildSchedule(P, upto); SCHED.upto = upto; SCHED.sig = sig;
+  }
+  return SCHED.days[key].slice();
+}
+// Category counts for one day's set (for the audit and the preview).
+function vtDayCats(ids){ const n = {}; (ids || []).forEach(id => { const c = vtCat(id); n[c] = (n[c] || 0) + 1; }); return n; }
 
 // Shared batch #1. Format: [id, csCategory, tierAnalyst, tierTrader, dailyDifficulty (0 = not for daily, 1 easy, 2 medium, 3 hard), question, [correct, w1, w2, w3], explanation]
 const BATCH1 = {id: "b001", added: "2026-11-12", items: [
@@ -1657,7 +1914,7 @@ function rebuildPool(){
 }
 rebuildPool();
 const LET = ["A","B","C","D"];
-const DEPTS = ["Trading","Research","Operations","Engineering","Biz Dev","Finance","Other"];
+const LAUNCH_SET = LAUNCH < "2099";   // false while src/launch.txt says TBD
 const LVL = {0: "Expert", 1: "Easy", 2: "Medium", 3: "Hard"};
 const $app = document.getElementById("app");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1666,7 +1923,7 @@ function toast(m){ const t = document.createElement("div"); t.className = "toast
 
 const S = {
   db: null, user: null, uid: null, owner: false, ready: false, failed: false,
-  players: {}, sched: {}, flags: [], loaded: false, cfg: {},
+  players: {}, sched: {}, flags: [], loaded: false, cfg: {}, stats: null, bankReady: false,
   view: "home", tab: "today", key: todayKey(),
   play: null, // {key, set, i, t0, picked, fb, timer}
   edit: null, shareOpen: false, flagged: {}
@@ -1696,14 +1953,31 @@ function subscribe(){
   S.db.collection("bank").onSnapshot(snap => {
     let changed = false;
     snap.docs.forEach(d => { const x = d.data(); if (x && Array.isArray(x.items) && x.added && !BATCHES[d.id]) { BATCHES[d.id] = {id: d.id, added: x.added, items: x.items}; changed = true; } });
-    if (changed) { rebuildPool(); if (!S.play) render(); }
-  }, e => {});
+    const first = !S.bankReady; S.bankReady = true;
+    if (changed) rebuildPool();
+    if ((changed || first) && !S.play) render();
+  }, e => { toast("Still loading today's questions… check your connection."); });
+  // Day totals from the server (they include players who hide their result): {day, n, avg, rank, of}
+  if (S.db.stats) S.db.stats(() => S.key, j => { S.stats = j; if (!S.play && S.view !== "profile" && me() && me().name) render(); });
   S.db.collection("schedule").onSnapshot(snap => {
     const m = {}; snap.docs.forEach(d => { const x = d.data(); if (x) m[d.id] = x; }); S.sched = m; setOverrides(m); S.schedReady = true;
     if (!S.play) render();
   }, e => {});
-  S.db.doc("config/settings").onSnapshot(d => { S.cfg = (d && d.data && d.data()) || {}; setMix(S.cfg.mix); setMixHistory(S.cfg.mixHist, S.cfg.mix); S.cfgReady = true; if (!S.play) render(); }, e => { S.cfgReady = true; });
+  S.db.doc("config/settings").onSnapshot(d => { S.cfg = (d && d.data && d.data()) || {}; S.cfgReady = true; if (!S.play) render(); }, e => { S.cfgReady = true; });
   if (S.owner) S.db.collection("flags").onSnapshot(snap => { S.flags = snap.docs.map(d => Object.assign({id: d.id}, d.data())); if (S.view === "admin") render(); }, e => {});
+}
+// Scores from before Day 1 (rehearsal sets) stop counting once the game has opened.
+const liveDays = p => { if (S.key < LAUNCH) return (p && p.days) || {}; const o = {}; Object.keys((p && p.days) || {}).forEach(k => { if (k >= LAUNCH) o[k] = p.days[k]; }); return o; };
+// Players who appear on the boards: everyone except those who ticked "Hide my result" (organisers receive hidden players too).
+const shown = () => Object.values(S.players).filter(p => !p.hide).map(p => Object.assign({}, p, {days: liveDays(p)}));
+const myRow = () => boards([Object.assign({}, me(), {days: liveDays(me())})], S.key).rows[0];
+const dayStats = () => (S.stats && S.stats.day === S.key ? S.stats : null);
+// Before Day 1 a day is playable only if the organiser has loaded a rehearsal set for it (Testing mode > New questions).
+const rehearsal = k => k < LAUNCH && !!(S.sched[k] && Array.isArray(S.sched[k].ids) && S.sched[k].ids.length === 10);
+function rankLine(m, rank, B){
+  if (!m.hide) return 'ranked <b>' + rank + '</b> of ' + B.today.length + ' today';
+  const st = dayStats();
+  return 'hidden from the board' + (st && st.rank ? ' · you would rank <b>' + st.rank + '</b> of ' + st.of : '');
 }
 const meDoc = () => S.uid ? S.db.doc("players/" + S.uid) : null;
 const me = () => S.players[S.uid] || null;
@@ -1728,7 +2002,10 @@ async function freshTestSet(){
   const pick = {0: [], 1: [], 2: [], 3: []};
   [0, 1, 2, 3].forEach(lv => {
     const n = need[lv] || 0; if (!n) return;
-    let c = POOLS[lv].filter(id => !near.has(id) && !used.has(id) && !mine.has(id));
+    // Before Day 1, rehearsal sets use questions from the back of the queue (played in the trial, or low priority),
+    // so they take nothing from the sets the evening job will publish.
+    let c = POOLS[lv].filter(id => !near.has(id) && !used.has(id) && !mine.has(id) && (k >= LAUNCH || vtTier(id) > 0));
+    if (c.length < n) c = POOLS[lv].filter(id => !near.has(id) && !used.has(id) && !mine.has(id));
     if (c.length < n) c = POOLS[lv].filter(id => !cur.has(id) && !used.has(id) && !mine.has(id));
     if (c.length < n) c = POOLS[lv].filter(id => !cur.has(id));
     for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
@@ -1748,7 +2025,12 @@ async function freshTestSet(){
 // day rollover check
 setInterval(() => {
   const k = todayKey();
-  if (k !== S.key && !S.play) { S.key = k; render(); }
+  if (k !== S.key && !S.play) {
+    S.key = k; S.stats = null;
+    // new day: fetch the question files again, so a page left open overnight builds the same set as everyone else
+    if (window.CA_RELOAD_BANK) { S.bankReady = false; window.CA_RELOAD_BANK(); }
+    render();
+  }
   const el = document.getElementById("cd"); if (el) el.textContent = countdown();
 }, 1000);
 function countdown(){ const s = secsToMidnight(); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h + "h " + String(m).padStart(2, "0") + "m " + String(x).padStart(2, "0") + "s"; }
@@ -1758,8 +2040,11 @@ async function startPlay(){
   const k = S.key, mine = me();
   const day = mine && mine.days && mine.days[k];
   if (day && day.done) return;
-  if (!day && (!S.schedReady || !S.cfgReady)) { toast("Still loading today's set — try again in a second."); return; }
+  if (k < LAUNCH && !rehearsal(k)) { toast("The game hasn't opened yet."); return; }
+  if (!day && (!S.schedReady || !S.cfgReady || !S.bankReady)) { toast("Still loading today's set — try again in a second."); return; }
   const set = day ? setFor(day, k) : todaySet(k);
+  // a published set can name a question this page hasn't loaded yet (it was opened before the batch arrived): fetch again
+  if (set.some(x => !QBY[x.id])) { if (window.CA_RELOAD_BANK) { S.bankReady = false; window.CA_RELOAD_BANK(); } toast("Still loading today's set — try again in a second."); return; }
   let a = (day && day.a) ? day.a.slice() : [];
   if (!day) { await saveMe({days: {[k]: {st: Date.now(), sh: 0, a: [], ids: set.map(s => s.id)}}}); }
   else if (typeof day.sh === "number" && day.sh >= a.length && a.length < 10) {
@@ -1830,8 +2115,11 @@ function ghMarkRun(){
 }
 function ghMark(m){
   // Marked to market = today's average correct answers across everyone who has finished today's set.
-  const k = S.key, P = Object.values(S.players || {});
+  // The server works it out (GET api/stats/<day>) so that players who hide their result still count;
+  // until that answer arrives, fall back to the players this browser can see.
+  const k = S.key, P = Object.values(S.players || {}), st = S.stats && S.stats.day === k ? S.stats : null;
   let n = 0, s = 0; P.forEach(p => { const d = p.days && p.days[k]; if (d && d.done && typeof d.n === "number") { n++; s += d.n; } });
+  if (st && st.n) { n = st.n; s = st.avg * st.n; }
   const mine = m && m.days && m.days[k] && m.days[k].done && typeof m.days[k].n === "number" ? m.days[k].n : null;
   const top = '';
   if (!n) return '<div class="mtm">' + top + '<div class="row mk"><span>Marked to market</span><em>no trades yet today</em></div></div>';
@@ -1842,7 +2130,7 @@ function ghMark(m){
   return '<div class="mtm" data-v="' + v + '" style="--p:' + (v * 10) + '%">' + top + '<div class="row mk"><span>Marked to market <small>' + sub + '</small></span><b>' + v.toFixed(1) + '</b></div><div class="scale"><i class="dot"></i>' + you + '</div></div>';
 }
 function header(){
-  const m = me(); const st = m ? streak(m.days || {}, S.key) : 0;
+  const m = me(); const st = m ? streak(liveDays(m), S.key) : 0;
   const right = (S.owner && m && m.name && S.view !== "play" ? '<button class="gear" data-a="admin" title="Organiser tools">⚙️</button>' : '') + (m && m.name && S.view !== "play" ? '<button class="me" data-a="profile">' + esc(m.name) + (st ? '<br><span class="fire">🔥 ' + st + '</span>' : '') + '</button>' : '');
   if (S.view === "play") return '<div class="mast compact"><h1><span>Crude </span><span>Awakening</span></h1></div>';
   const note = window.GH_NOTE ? '<p class="dnote">' + esc(window.GH_NOTE) + '</p>' : '';
@@ -1860,10 +2148,11 @@ function failCard(){
 }
 function profileView(){
   const m = me();
-  if (!S.edit) S.edit = {name: m && m.name || "", dept: m && m.dept || ""};
+  if (!S.edit) S.edit = {name: (m && m.name) || String((window.CA_ME && window.CA_ME.name) || "").slice(0, 24), hide: !!(m && m.hide)};
   let h = '<div class="card"><b>' + (m && m.name ? "Your profile" : "Welcome! Set up your player") + '</b>';
   h += '<label class="f">Display name</label><input class="in" id="in-name" maxlength="24" placeholder="e.g. Bader N." value="' + esc(S.edit.name) + '">';
-  h += '<label class="f">Team</label><div class="chips">' + DEPTS.map(d => '<button class="chip ' + (S.edit.dept === d ? "on" : "") + '" data-a="dept" data-v="' + d + '">' + d + '</button>').join("") + '</div>';
+  h += '<label class="tog"><input type="checkbox" id="in-hide" data-a="hide"' + (S.edit.hide ? " checked" : "") + '> <span>Hide my result</span></label>';
+  h += '<p class="note">If you tick this, you stay off the leaderboards and other players can\'t see your name or score. Your score still counts in the day\'s average (the mark to market), and the organisers can still see it. You can change this at any time.</p>';
   h += '<div style="height:14px"></div><button class="btn" data-a="save-profile">' + (m && m.name ? "Save" : "Let's go") + '</button>';
   if (m && m.name) h += '<button class="btn ghost" data-a="home">Cancel</button>';
   h += '</div>';
@@ -1877,19 +2166,27 @@ function rulesCard(open){
     '<li>A correct answer scores <b>500–1,000</b>; the faster you answer, the more you get. Wrong answers score 0, so don\'t guess blindly.</li>' +
 
     '<li>Answers and explanations appear when you finish. Please don\'t share answers before midnight!</li>' +
-    '<li>Keep your <b>🔥 streak</b> going by playing every day. You get one free missed day per week.</li></ul></details>';
+    '<li>Keep your <b>🔥 streak</b> going by playing every day. You get one free missed day per week.</li>' +
+    '<li>Rather stay off the leaderboard? Tick <b>Hide my result</b> in your profile (tap your name).</li></ul></details>';
 }
 function homeView(){
-  const m = me(), k = S.key, d = (m.days || {})[k], B = boards(Object.values(S.players), k), mineRow = B.rows.find(r => r.id === S.uid);
-  let h = '<div class="card hero"><div class="day">#' + dayNum(k) + ' · ' + new Date(k + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long"}) + '</div>';
+  const m = me(), k = S.key, d = (m.days || {})[k], B = boards(shown(), k), mineRow = myRow(), st = dayStats();
+  const played = st ? Math.max(st.n, B.today.length) : B.today.length;
+  const pre = k < LAUNCH, reh = rehearsal(k), longDate = x => new Date(x + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long"});
+  let h = '<div class="card hero"><div class="day">' + (pre ? (reh ? "Rehearsal" : "Before Day 1") : "#" + dayNum(k)) + ' · ' + longDate(k) + '</div>';
+  if (pre && !reh) {
+    h += '<h2>' + (LAUNCH_SET ? "Opens " + longDate(LAUNCH) : "Opening soon") + '</h2><div class="note" style="color:#e8d9cf">Ten questions a day, twenty seconds each. You\'re signed up as <b>' + esc(m.name) + '</b>.</div></div>';
+    if (S.owner) h += ownerBar();
+    return h + rulesCard(true);
+  }
   if (d && d.done) {
     const t = tally(d.a), rank = B.today.findIndex(r => r.id === S.uid) + 1;
-    h += '<h2>' + fmt(t.sc) + ' pts</h2><div class="note" style="color:#e8d9cf">' + t.n + '/10 correct · ranked <b>' + rank + '</b> of ' + B.today.length + ' today</div>';
+    h += '<h2>' + fmt(t.sc) + ' pts</h2><div class="note" style="color:#e8d9cf">' + t.n + '/10 correct · ' + rankLine(m, rank, B) + '</div>';
     h += '<div class="kpis"><div class="kpi"><b class="fire">' + (mineRow.streak || 0) + '</b><span>day streak</span></div><div class="kpi"><b>' + fmt(mineRow.best) + '</b><span>best</span></div><div class="kpi"><b>' + fmt(mineRow.avg) + '</b><span>average</span></div></div>';
     h += '<div style="height:12px"></div><button class="btn" data-a="result">See answers &amp; share</button>';
     h += '<div class="note center" style="margin-top:10px;text-align:center">Next set in <span class="count" id="cd">' + countdown() + '</span></div>';
   } else {
-    h += '<h2>' + (d ? "Finish today's set" : "Today's set is live") + '</h2><div class="note" style="color:#e8d9cf">10 questions · 20 seconds each · ' + B.today.length + ' played so far' + (B.inProgress ? ', ' + B.inProgress + ' in progress' : '') + '</div>';
+    h += '<h2>' + (d ? "Finish today's set" : "Today's set is live") + '</h2><div class="note" style="color:#e8d9cf">10 questions · 20 seconds each · ' + played + ' played so far' + (B.inProgress ? ', ' + B.inProgress + ' in progress' : '') + '</div>';
     if (mineRow && mineRow.played) h += '<div class="kpis"><div class="kpi"><b class="fire">' + mineRow.streak + '</b><span>day streak</span></div><div class="kpi"><b>' + fmt(mineRow.best) + '</b><span>best</span></div><div class="kpi"><b>' + fmt(mineRow.avg) + '</b><span>average</span></div></div>';
     h += '<p class="taunt">' + esc(ghTaunt()) + '</p><button class="btn" data-a="play">' + (d ? "Resume" : "Play") + '</button>';
     h += '<div class="note" style="margin-top:10px;text-align:center">Closes in <span class="count" id="cd">' + countdown() + '</span></div>';
@@ -1907,29 +2204,29 @@ function ownerBar(){
   return h;
 }
 function boardsCard(B, showToday){
-  const tabs = [["today","Today"],["week","7 days"],["all","All-time"],["teams","Teams"]];
+  const tabs = [["today","Today"],["week","7 days"],["all","All-time"]];
+  if (!tabs.some(t => t[0] === S.tab)) S.tab = "today";
   let h = '<div class="card"><div class="tabs">' + tabs.map(t => '<button class="' + (S.tab === t[0] ? "on" : "") + '" data-a="tab" data-v="' + t[0] + '">' + t[1] + '</button>').join("") + '</div>';
   const medal = i => i === 0 ? '<span class="medal">🥇</span>' : i === 1 ? '<span class="medal">🥈</span>' : i === 2 ? '<span class="medal">🥉</span>' : (i + 1);
   const fire = r => r.streak >= 2 ? ' <span class="fire">🔥' + r.streak + '</span>' : '';
+  const off = me() && me().hide ? '<div class="note" style="margin-top:8px">Your result is hidden, so you are not on these boards.</div>' : '';
   let rows = [];
   if (S.tab === "today") {
-    if (!B.today.length) return h + '<div class="note">Nobody has finished today yet. Be the first!</div></div>';
-    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.today.n + '/10 right in ' + (r.today.okMs / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
+    if (!B.today.length) return h + '<div class="note">Nobody is on today\'s board yet. Be the first!</div>' + off + '</div>';
+    rows = B.today.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + r.today.n + '/10 right in ' + (r.today.okMs / 1000).toFixed(1) + 's</span></td><td class="sc">' + fmt(r.today.sc) + '</td></tr>');
   } else if (S.tab === "week") {
-    if (!B.week.length) return h + '<div class="note">No scores in the last 7 days yet.</div></div>';
-    rows = B.week.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + esc(r.dept) + ' · ' + r.weekPlayed + '/7 days played</span></td><td class="sc">' + fmt(r.week) + '</td></tr>');
-  } else if (S.tab === "all") {
-    if (!B.all.length) return h + '<div class="note">No scores yet.</div></div>';
-    rows = B.all.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + (r.played >= 3 ? medal(i) : "–") + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + r.played + ' days · best ' + fmt(r.best) + (r.played < 3 ? ' · ranks after 3 days' : '') + '</span></td><td class="sc">' + fmt(r.avg) + '<span class="sub" style="text-align:right">avg</span></td></tr>');
+    if (!B.week.length) return h + '<div class="note">No scores in the last 7 days yet.</div>' + off + '</div>';
+    rows = B.week.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + r.weekPlayed + '/7 days played</span></td><td class="sc">' + fmt(r.week) + '</td></tr>');
   } else {
-    rows = B.teams.map((t, i) => '<tr><td class="rk">' + medal(i) + '</td><td><span class="nm">' + esc(t.dept) + '</span><span class="sub">' + t.players + ' players · ' + t.todayN + ' played today · 7-day avg ' + fmt(t.weekAvg) + '</span></td><td class="sc">' + fmt(t.todayAvg) + '<span class="sub" style="text-align:right">today avg</span></td></tr>');
+    if (!B.all.length) return h + '<div class="note">No scores yet.</div>' + off + '</div>';
+    rows = B.all.slice(0, 50).map((r, i) => '<tr class="' + (r.id === S.uid ? "mine" : "") + '"><td class="rk">' + (r.played >= 3 ? medal(i) : "–") + '</td><td><span class="nm">' + esc(r.name) + fire(r) + '</span><span class="sub">' + r.played + ' days · best ' + fmt(r.best) + (r.played < 3 ? ' · ranks after 3 days' : '') + '</span></td><td class="sc">' + fmt(r.avg) + '<span class="sub" style="text-align:right">avg</span></td></tr>');
   }
-  return h + '<table class="lb">' + rows.join("") + '</table></div>';
+  return h + '<table class="lb">' + rows.join("") + '</table>' + off + '</div>';
 }
 function playView(){
   const P = S.play, slot = P.set[P.i], q = QBY[slot.id];
   let h = '<div class="dots">' + Array.from({length: 10}, (_, i) => '<i class="' + (i < P.a.length ? (P.a[i].ok ? "ok" : "no") : i === P.i ? "cur" : "") + '"></i>').join("") + '</div>';
-  h += '<div class="card"><div class="qmeta"><span>Question ' + (P.i + 1) + ' of 10 · ' + esc(DCATS[q[2]]) + '</span><span class="lvl l' + q[1] + '">' + LVL[q[1]] + '</span></div>';
+  h += '<div class="card"><div class="qmeta"><span>Question ' + (P.i + 1) + ' of 10 · ' + esc(vtLabel(slot.id)) + '</span><span class="lvl l' + q[1] + '">' + LVL[q[1]] + '</span></div>';
   if (!P.fb) {
     const left = Math.max(0, QTIME - (performance.now() - P.t0));
     h += '<div class="clock"><div class="bar' + (left < 5000 ? " low" : "") + '"><i id="cbar" style="width:' + (left / QTIME * 100) + '%"></i></div><b id="cnum">' + Math.ceil(left / 1000) + '</b></div>';
@@ -1952,14 +2249,14 @@ function shareText(day, k){
 function resultView(){
   const k = S.key, m = me(), d = (m.days || {})[k];
   if (!d || !d.done) { S.view = "home"; return homeView(); }
-  const t = tally(d.a), set = setFor(d, k), B = boards(Object.values(S.players), k), rank = B.today.findIndex(r => r.id === S.uid) + 1;
+  const t = tally(d.a), set = setFor(d, k), B = boards(shown(), k), rank = B.today.findIndex(r => r.id === S.uid) + 1;
   const others = Object.values(S.players).map(p => p.days && p.days[k]).filter(x => x && x.done && sameSet(x, d, k));
   const pct = i => { const n = others.length || 1; return Math.round(others.filter(x => x.a[i] && x.a[i].ok).length / n * 100); };
-  let h = '<div class="card hero" style="text-align:center"><div class="day">Crude Awakening #' + dayNum(k) + '</div><div class="big" style="margin:8px 0 2px">' + fmt(t.sc) + '</div><div class="note" style="color:#e8d9cf">' + t.n + '/10 correct · #' + rank + ' of ' + B.today.length + ' today</div><p class="verdict">' + esc(ghVerdict(t.n)) + '</p>';
+  let h = '<div class="card hero" style="text-align:center"><div class="day">Crude Awakening #' + dayNum(k) + '</div><div class="big" style="margin:8px 0 2px">' + fmt(t.sc) + '</div><div class="note" style="color:#e8d9cf">' + t.n + '/10 correct · ' + rankLine(m, rank, B) + '</div><p class="verdict">' + esc(ghVerdict(t.n)) + '</p>';
   h += '<div class="grid">' + d.a.map(x => !x.ok ? "🟥" : x.ms <= 8000 ? "🟩" : "🟨").join("") + '</div>';
   h += '<button class="btn" data-a="share">Copy result to share</button>';
   if (S.shareOpen) h += '<textarea class="share" readonly>' + esc(shareText(d, k)) + '</textarea><div class="note">Copy this and paste it into your team chat.</div>';
-  h += '</div>' + boardsCard(B, true);
+  h += '</div>' + boardsCard(B, true);   // the leaderboard sits right under your score
   if (S.owner) h += ownerBar();
   // most missed
   if (others.length >= 2) {
@@ -1985,22 +2282,23 @@ function resultView(){
 function adminView(){
   const MIXLBL = {standard: ["Standard", "4 easy · 4 medium · 2 hard"], hard: ["Hard", "4 medium · 6 hard"], expert: ["Expert", POOLS[0].length ? "1 medium · 6 hard · 3 specialist" : "1 medium · 9 hard"]};
   let h = '<div class="card adm"><b>Difficulty</b><div class="mixes">';
-  Object.keys(MIXLBL).forEach(m => { h += '<button class="mix' + (MIXNAME === m ? ' on' : '') + '" data-a="setmix" data-v="' + m + '"><b>' + MIXLBL[m][0] + '</b><span>' + MIXLBL[m][1] + '</span></button>'; });
-  h += '</div><p class="note">Applies to everyone from tomorrow\'s set. In testing mode, <b>New questions &amp; replay</b> uses it straight away.</p></div>';
+  Object.keys(MIXLBL).forEach(m => { h += '<div class="mix' + (MIXNAME === m ? ' on' : '') + '" style="cursor:default"><b>' + MIXLBL[m][0] + '</b><span>' + MIXLBL[m][1] + '</span></div>'; });
+  h += '</div><p class="note">Set in the game\'s repository (<b>docs/bank/settings.json</b>), so the evening job that publishes each day\'s set uses it. To change it, add a line there dated tomorrow or later.</p></div>';
   h += '<div class="card adm"><b>Testing</b><label class="tog"><input type="checkbox" data-a="testtoggle"' + (S.cfg.testing ? " checked" : "") + '> <span>Testing mode</span></label>';
-  h += '<p class="note">While it\'s on, you get a <b>New questions &amp; replay</b> button on the home and results screens. It replaces <b>today\'s</b> 10 questions for everyone with unused ones and resets your own play. Anyone who already played keeps their score and answer review. Turn it off before launch.</p>';
+  h += '<p class="note">While it\'s on, you get a <b>New questions &amp; replay</b> button on the home and results screens. It replaces <b>today\'s</b> 10 questions for everyone with unused ones and resets your own play. Before Day 1 this is how you open a <b>rehearsal set</b> for the day: everyone signed in can play it, the questions come from the back of the queue, and rehearsal scores stop counting when the game opens. Anyone who already played keeps their score and answer review. Turn it off before launch.</p>';
   if (S.cfg.testing) h += '<button class="btn" data-a="testfresh">🔁 New questions &amp; replay</button>';
   const d0 = me() && me().days && me().days[S.key];
   if (d0) h += '<button class="btn sec" data-a="resetme">Replay today\'s same questions</button>';
   h += '</div>';
   h += '<div class="card adm"><b>Organiser tools</b><p class="note">Only you can see this. Preview upcoming sets, swap any question, and review flags. Players can\'t see answers ahead of time unless they dig into the page code, so don\'t use it for prizes.</p>';
   const c = {1: POOLS[1].length, 2: POOLS[2].length, 3: POOLS[3].length};
-  const fresh = Math.min(Math.floor(c[1] / 4), Math.floor(c[2] / 4), Math.floor(c[3] / 2));
-  h += '<div class="note">Question bank: ' + c[1] + ' easy · ' + c[2] + ' medium · ' + c[3] + ' hard. Fresh sets until about <b>' + new Date(Date.parse(addDays(LAUNCH, fresh - 1) + "T12:00:00Z")).toLocaleDateString("en-GB", {day: "numeric", month: "short"}) + '</b>; after that, questions start repeating.</div>';
-  for (let off = 0; off < 7; off++) {
-    const k = addDays(S.key, off), set = todaySet(k);
-    h += '<details class="d"' + (off === 1 ? " open" : "") + '><summary>#' + dayNum(k) + ' · ' + k + (off === 0 ? " (today)" : off === 1 ? " (tomorrow)" : "") + (S.sched[k] ? " · edited" : "") + '</summary>';
-    set.forEach((s, i) => { const q = QBY[s.id]; h += '<div class="it"><span class="lvl l' + q[1] + '">' + LVL[q[1]][0] + '</span><span class="t">' + esc(q[3]) + '<br><b>' + esc(q[4][0]) + '</b></span>' + (off > 0 ? '<button class="sw" data-a="swap" data-v="' + k + '|' + i + '">Swap</button>' : '') + '</div>'; });
+  h += '<div class="note">Question bank: ' + c[1] + ' easy · ' + c[2] + ' medium · ' + c[3] + ' hard. Each evening a job publishes the next day\'s set; the sets below for later days can still change.</div>';
+  const base = S.key < LAUNCH ? LAUNCH : S.key;
+  if (!LAUNCH_SET) h += '<div class="note" style="margin-top:8px">Day 1 is not set yet (src/launch.txt in the repository), so there are no sets to preview.</div>';
+  else for (let off = 0; off < 7; off++) {
+    const k = addDays(base, off), set = todaySet(k);
+    h += '<details class="d"' + (off === 1 ? " open" : "") + '><summary>#' + dayNum(k) + ' · ' + k + (k === S.key ? " (today)" : k === addDays(S.key, 1) ? " (tomorrow)" : "") + (S.sched[k] ? " · edited" : "") + '</summary>';
+    set.forEach((s, i) => { const q = QBY[s.id]; h += '<div class="it"><span class="lvl l' + q[1] + '">' + LVL[q[1]][0] + '</span><span class="t">' + esc(q[3]) + '<br><b>' + esc(q[4][0]) + '</b><br><span class="note">' + esc(vtLabel(s.id)) + '</span></span>' + (k > S.key ? '<button class="sw" data-a="swap" data-v="' + k + '|' + i + '">Swap</button>' : '') + '</div>'; });
     h += '</details>';
   }
   h += '</div>';
@@ -2021,15 +2319,16 @@ $app.addEventListener("click", async e => {
   switch (a) {
     case "home": S.view = "home"; S.edit = null; break;
     case "profile": S.view = "profile"; S.edit = null; break;
-    case "dept": S.edit.dept = v; break;
+    case "hide": S.edit.hide = !!b.checked; return;
     case "save-profile": {
       const name = (S.edit.name || "").trim().slice(0, 24);
       if (!name) return toast("Pick a display name.");
-      if (!S.edit.dept) return toast("Pick your team.");
-      { const nk = x => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      { // one visible player per name
+        const nk = x => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
         const clash = Object.values(S.players).find(p => p.id !== S.uid && p.name && nk(p.name) === nk(name));
-        if (clash) { const t = document.createElement("div"); t.className = "toast"; t.style.maxWidth = "340px"; t.textContent = "“" + clash.name + "” is already playing. Pick a different name."; document.body.appendChild(t); setTimeout(() => t.remove(), 7000); return; } }
-      try { await saveMe({name, dept: S.edit.dept}); } catch(e){ return; }
+        if (clash) return toast("“" + clash.name + "” is already playing. Pick a different name.");
+      }
+      try { await saveMe({name, hide: !!S.edit.hide}); } catch(e){ return; }
       S.view = "home"; S.edit = null; break;
     }
     case "tab": S.tab = v; break;
@@ -2052,12 +2351,6 @@ $app.addEventListener("click", async e => {
       try { await S.db.doc("config/settings").set(Object.assign({}, S.cfg, {testing: on})); S.cfg.testing = on; toast(on ? "Testing mode on." : "Testing mode off."); } catch(e){ toast("Couldn't save the setting."); }
       break;
     }
-    case "setmix": {
-      const from = addDays(S.key, 1);
-      const hist = (Array.isArray(S.cfg.mixHist) && S.cfg.mixHist.length ? S.cfg.mixHist : [[LAUNCH, S.cfg.mix || "standard"]]).filter(x => x[0] < from).concat([[from, v]]);
-      try { await S.db.doc("config/settings").set(Object.assign({}, S.cfg, {mix: v, mixHist: hist})); S.cfg.mix = v; S.cfg.mixHist = hist; setMix(v); setMixHistory(hist, v); toast("Difficulty set to " + v + " from tomorrow's set."); } catch(e){ toast("Couldn't save the setting."); }
-      break;
-    }
     case "testfresh": {
       if (b.dataset.busy) return; b.dataset.busy = "1"; b.textContent = "Loading new questions…";
       await freshTestSet(); break;
@@ -2065,10 +2358,14 @@ $app.addEventListener("click", async e => {
     case "swap": {
       const [k, i] = v.split("|"); const set = todaySet(k).map(s => s.id);
       const q = QBY[set[+i]];
-      const near = new Set(); for (let o = -45; o <= 45; o++) { const kk = addDays(S.key, o); todaySet(kk).forEach(s => near.add(s.id)); }
-      const cands = POOLS[q[1]].filter(id => !near.has(id));
-      const pool = cands.length ? cands : POOLS[q[1]].filter(id => !set.includes(id));
-      set[+i] = pool[Math.floor(Math.random() * pool.length)];
+      // Never swap in a question that has been served or is in the next two weeks' sets. Prefer one from the back of
+      // the queue (played in the trial, or low priority): the evening job, which can't see swaps, reaches those last.
+      const taken = new Set(); for (let d = LAUNCH; d <= addDays(S.key, 14); d = addDays(d, 1)) todaySet(d).forEach(x => taken.add(x.id));
+      Object.keys(S.sched).forEach(d => ((S.sched[d] || {}).ids || []).forEach(id => taken.add(id)));
+      const cat = vtCat(set[+i]), lvl = POOLS[q[1]], free = id => !taken.has(id) && vtOpenOn(id, k), back = id => vtTier(id) > 0;
+      const cands = [lvl.filter(id => free(id) && back(id) && vtCat(id) === cat), lvl.filter(id => free(id) && back(id)), lvl.filter(id => free(id) && vtCat(id) === cat), lvl.filter(free)].find(a => a.length);
+      if (!cands) { toast("No spare question to swap in."); return; }
+      set[+i] = cands[Math.floor(Math.random() * cands.length)];
       try { await S.db.doc("schedule/" + k).set({ids: set, by: S.uid, at: Date.now()}); toast("Swapped."); } catch(e){ toast("Only the organiser can edit sets."); }
       return;
     }

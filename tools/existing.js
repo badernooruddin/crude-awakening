@@ -16,5 +16,13 @@ const add = (id, q, a) => { if (!rows.has(id)) rows.set(id, clean(id) + " | " + 
 ctx.BANK.forEach(q => add("cs-" + q[0], q[4], q[5][0]));          // [id, cat, tA, tT, q, opts, expl]
 ctx.DAILY_NEW.forEach(q => add(q[0], q[3], q[4][0]));              // [id, d, cat, q, opts, expl]
 [ctx.BATCH1, ctx.BATCH2].concat(files).forEach(b => (b.items || []).forEach(it => add(it[0], it[5], it[6][0])));   // [id, cat, tA, tT, d, q, opts, expl, ...]
-process.stdout.write([...rows.values()].join("\n") + "\n");
-console.error(rows.size + " questions");
+if (process.argv.includes("--json")) {
+  // for tools/tag.py: [{id, d, dc (built-in category), o (writer code), q, a, e}]
+  const out = [], seen = new Set(), put = (id, d, dc, o, q, a, e) => { if (!seen.has(id)) { seen.add(id); out.push({id, d, dc, o, q, a, e}); } };
+  ctx.buildDailyBank(ctx.BANK).forEach(x => { const b = x[0].startsWith("cs-") ? ctx.BANK.find(y => "cs-" + y[0] === x[0]) : null; put(x[0], x[1], x[2], b ? b[1] : null, x[3], x[4][0], x[5]); });
+  [ctx.BATCH1, ctx.BATCH2].concat(files).forEach(b => (b.items || []).forEach(it => { const x = ctx.batchToDaily(it); put(x[0], x[1], x[2], it[1], x[3], x[4][0], x[5]); }));
+  process.stdout.write(JSON.stringify(out));
+} else {
+  process.stdout.write([...rows.values()].join("\n") + "\n");
+  console.error(rows.size + " questions");
+}

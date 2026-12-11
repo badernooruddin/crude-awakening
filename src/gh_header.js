@@ -8,8 +8,11 @@ function ghMarkRun(){
 }
 function ghMark(m){
   // Marked to market = today's average correct answers across everyone who has finished today's set.
-  const k = S.key, P = Object.values(S.players || {});
+  // The server works it out (GET api/stats/<day>) so that players who hide their result still count;
+  // until that answer arrives, fall back to the players this browser can see.
+  const k = S.key, P = Object.values(S.players || {}), st = S.stats && S.stats.day === k ? S.stats : null;
   let n = 0, s = 0; P.forEach(p => { const d = p.days && p.days[k]; if (d && d.done && typeof d.n === "number") { n++; s += d.n; } });
+  if (st && st.n) { n = st.n; s = st.avg * st.n; }
   const mine = m && m.days && m.days[k] && m.days[k].done && typeof m.days[k].n === "number" ? m.days[k].n : null;
   const top = '';
   if (!n) return '<div class="mtm">' + top + '<div class="row mk"><span>Marked to market</span><em>no trades yet today</em></div></div>';
@@ -20,7 +23,7 @@ function ghMark(m){
   return '<div class="mtm" data-v="' + v + '" style="--p:' + (v * 10) + '%">' + top + '<div class="row mk"><span>Marked to market <small>' + sub + '</small></span><b>' + v.toFixed(1) + '</b></div><div class="scale"><i class="dot"></i>' + you + '</div></div>';
 }
 function header(){
-  const m = me(); const st = m ? streak(m.days || {}, S.key) : 0;
+  const m = me(); const st = m ? streak(liveDays(m), S.key) : 0;
   const right = (S.owner && m && m.name && S.view !== "play" ? '<button class="gear" data-a="admin" title="Organiser tools">⚙️</button>' : '') + (m && m.name && S.view !== "play" ? '<button class="me" data-a="profile">' + esc(m.name) + (st ? '<br><span class="fire">🔥 ' + st + '</span>' : '') + '</button>' : '');
   if (S.view === "play") return '<div class="mast compact"><h1><span>Crude </span><span>Awakening</span></h1></div>';
   const note = window.GH_NOTE ? '<p class="dnote">' + esc(window.GH_NOTE) + '</p>' : '';

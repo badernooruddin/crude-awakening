@@ -62,15 +62,15 @@
     h += '<p class="note" style="margin:14px 0 6px"><b>Players per day (last 14 days)</b></p><div style="display:flex;align-items:flex-end;gap:3px;height:80px">' +
       days.map((d, i) => '<div title="' + d + ': ' + counts[i] + '" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%"><span style="font-size:10px;opacity:.7">' + (counts[i] || "") + '</span><div style="width:100%;height:' + Math.max(2, 60 * counts[i] / mx) + 'px;background:var(--sun);border-radius:3px 3px 0 0;opacity:' + (d === k ? 1 : .6) + '"></div></div>').join("") +
       '</div><div style="display:flex;justify-content:space-between" class="note"><span>' + days[0].slice(5) + '</span><span>today</span></div>';
-    // teams
-    const teams = {}; P.forEach(p => { const t = teams[p.dept || "Other"] = teams[p.dept || "Other"] || {n: 0, today: 0, sc: []}; t.n++; if (played(p, k)) { t.today++; t.sc.push(scoreOf(p, k)); } });
-    h += '<p class="note" style="margin:14px 0 6px"><b>Teams</b></p>' + tbl(["Team", "Players", "Played today", "Avg today"], Object.keys(teams).sort().map(t => [esc(t), teams[t].n, teams[t].today, teams[t].sc.length ? fmt(teams[t].sc.reduce((a, b) => a + b, 0) / teams[t].sc.length) : "–"]));
+    // players who hide their result: off the boards, still in the day's average
+    const hid = P.filter(p => p.hide);
+    h += '<p class="note" style="margin:14px 0 6px"><b>Hidden results</b></p><p class="note" style="margin:0">' + (hid.length ? hid.length + ' of ' + P.length + ' players hide their result (' + hid.filter(p => played(p, k)).length + ' played today). Only organisers see them, here and under Manage.' : 'Nobody hides their result.') + '</p>';
     // watch list
     const flags = [];
     inprog.forEach(p => { const d = p.days[k]; if (d.st && Date.now() - d.st > 15 * 60000) flags.push(esc(p.name) + ' started today\'s set ' + ago(d.st) + ' and didn\'t finish (left mid-game or lost connection).'); });
     done.forEach(p => { const a = p.days[k].a || []; const ms = a.length ? a.reduce((s, x) => s + (x.ms || 0), 0) / a.length : 0; if (a.length >= 10 && ms < 1500 && (p.days[k].n || 0) >= 9) flags.push(esc(p.name) + ' answered ' + p.days[k].n + '/10 right in ' + (ms / 1000).toFixed(1) + 's per question on average. Unusually fast.'); });
     const groups = {}; P.forEach(p => { const n = nkey(p.name); (groups[n] = groups[n] || []).push(p); });
-    Object.values(groups).filter(g => g.length > 1).forEach(g => flags.push(g.length + ' entries called "' + esc(g[0].name) + '". Possible duplicates: use Merge.'));
+    Object.values(groups).filter(g => g.length > 1).forEach(g => flags.push(g.length + ' entries called "' + esc(g[0].name) + '". Possible duplicates.'));
     h += '<p class="note" style="margin:14px 0 6px"><b>Worth a look</b></p>' + (flags.length ? '<ul style="margin:0;padding-left:18px;font-size:13px">' + flags.map(f => '<li style="margin:4px 0">' + f + '</li>').join("") + '</ul>' : '<p class="note">Nothing unusual today.</p>');
     return h;
   }
@@ -83,15 +83,14 @@
     let edit = '';
     if (ADM.edit) {
       const p = ADM.players.find(x => x.id === ADM.edit);
-      if (p) edit = '<div class="card" id="adm-editcard" style="margin:0 0 12px;border-color:var(--sun)"><b>Edit ' + esc(p.name) + '</b><p class="note" style="margin:8px 0 4px">Display name</p><input class="in" id="adm-name" maxlength="24" value="' + esc(p.name) + '"><p class="note" style="margin:8px 0 4px">Team</p><select class="in" id="adm-dept">' +
-        ["Trading", "Research", "Operations", "Engineering", "Biz Dev", "Finance", "Other"].map(t => '<option' + (t === p.dept ? " selected" : "") + '>' + t + '</option>').join("") + '</select><button class="btn" data-adm-save="' + esc(p.id) + '" style="margin-top:10px">Save</button><button class="btn sec" data-adm-cancel="1" style="margin-top:6px">Cancel</button></div>';
+      if (p) edit = '<div class="card" id="adm-editcard" style="margin:0 0 12px;border-color:var(--sun)"><b>Edit ' + esc(p.name) + '</b><p class="note" style="margin:8px 0 4px">Display name</p><input class="in" id="adm-name" maxlength="24" value="' + esc(p.name) + '"><button class="btn" data-adm-save="' + esc(p.id) + '" style="margin-top:10px">Save</button><button class="btn sec" data-adm-cancel="1" style="margin-top:6px">Cancel</button></div>';
     }
-    let h = edit + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="note">Sort:</span>' + [["last", "Last played"], ["name", "Name"], ["total", "Total score"], ["streak", "Streak"], ["days", "Days played"]].map(s => smallBtn((ADM.sort === s[0] ? "● " : "") + s[1], 'data-adm-sort="' + s[0] + '"')).join("") + smallBtn("⬇ Export CSV", 'data-adm-csv="1"') + smallBtn("Merge duplicates", 'id="mrgopen"') + '</div>';
+    let h = edit + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span class="note">Sort:</span>' + [["last", "Last played"], ["name", "Name"], ["total", "Total score"], ["streak", "Streak"], ["days", "Days played"]].map(s => smallBtn((ADM.sort === s[0] ? "● " : "") + s[1], 'data-adm-sort="' + s[0] + '"')).join("") + smallBtn("⬇ Export CSV", 'data-adm-csv="1"') + '</div>';
     const td = 'style="padding:5px 6px;vertical-align:top"';
     h += '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr>' + ["Player", "Days", "Streak", "Total", "Last"].map(x => '<th style="text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)">' + x + '</th>').join("") + '</tr>' +
       rows.map(r => {
         const id = esc(r.p.id), armed = ADM.arm;
-        return '<tr><td ' + td + '><a href="#" data-adm-player="' + id + '"><b>' + esc(r.p.name) + '</b></a><br><span class="note">' + esc(r.p.dept || "") + ((r.p.uids || []).length ? ' · ' + (r.p.uids.length + 1) + ' devices' : '') + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
+        return '<tr><td ' + td + '><a href="#" data-adm-player="' + id + '"><b>' + esc(r.p.name) + '</b></a><br><span class="note">' + (r.p.hide ? "hides result" : "") + '</span></td><td ' + td + '>' + r.days + '</td><td ' + td + '>' + (r.streak ? "🔥" + r.streak : "–") + '</td><td ' + td + '>' + fmt(r.total) + '</td><td ' + td + '>' + (r.last === k ? "today" : (r.last ? r.last.slice(5) : "–")) + '</td></tr>' +
           '<tr><td colspan="5" style="padding:0 2px 6px;border-bottom:1px solid var(--line)">' + smallBtn("Edit", 'data-adm-edit="' + id + '"') + (r.p.days && r.p.days[k] ? smallBtn(armed === "reset:" + r.p.id ? "Tap again to confirm" : "Let replay today", 'data-adm-reset="' + id + '"') : "") + smallBtn(armed === "del:" + r.p.id ? "Tap again to confirm" : "Remove", 'data-adm-del="' + id + '"') + '</td></tr>';
       }).join("") + '</table></div>';
     h += '<p class="note" style="margin-top:10px">“Let replay today” clears today\'s attempt so that player can play the set again (use it for genuine technical problems). “Remove” deletes the player and their scores.</p>';
@@ -143,8 +142,8 @@
     if (ec) { try { ec.scrollIntoView({block: "start"}); } catch (e) {} const n = document.getElementById("adm-name"); if (n) { n.focus(); n.select && n.select(); } }
   }
   function csv(){
-    const k = TODAY(), rows = [["name", "team", "joined", "days_played", "total_score", "streak", "last_played", "today_score"]];
-    ADM.players.forEach(p => { const ds = daysOf(p).filter(d => p.days[d].done); rows.push([p.name, p.dept || "", p.joined ? new Date(p.joined).toISOString().slice(0, 10) : "", ds.length, ds.reduce((s, d) => s + scoreOf(p, d), 0), strk(p), ds[ds.length - 1] || "", played(p, k) ? scoreOf(p, k) : ""]); });
+    const k = TODAY(), rows = [["name", "hides_result", "joined", "days_played", "total_score", "streak", "last_played", "today_score"]];
+    ADM.players.forEach(p => { const ds = daysOf(p).filter(d => p.days[d].done); rows.push([p.name, p.hide ? "yes" : "no", p.joined ? new Date(p.joined).toISOString().slice(0, 10) : "", ds.length, ds.reduce((s, d) => s + scoreOf(p, d), 0), strk(p), ds[ds.length - 1] || "", played(p, k) ? scoreOf(p, k) : ""]); });
     const text = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "text/csv"})); a.download = "crude-awakening-players-" + k + ".csv"; document.body.appendChild(a); a.click(); a.remove();
   }
@@ -158,10 +157,10 @@
       if (ds.admEdit) { ADM.edit = ds.admEdit; ADM.arm = null; return admRender(); }
       if (ds.admCancel) { ADM.edit = null; return admRender(); }
       if (ds.admSave) {
-        const name = (document.getElementById("adm-name").value || "").trim().slice(0, 24), dept = document.getElementById("adm-dept").value;
+        const name = (document.getElementById("adm-name").value || "").trim().slice(0, 24);
         if (!name) return;
-        if (ADM.players.some(p => p.id !== ds.admSave && nkey(p.name) === nkey(name))) { t.insertAdjacentHTML("afterend", '<p class="note">Another player already uses that name. Merge them instead.</p>'); return; }
-        await retry("admin edit", () => fs.doc("players/" + ds.admSave).set({name, dept}, {merge: true}));
+        if (ADM.players.some(p => p.id !== ds.admSave && nkey(p.name) === nkey(name))) { t.insertAdjacentHTML("afterend", '<p class="note">Another player already uses that name.</p>'); return; }
+        await retry("admin edit", () => fs.doc("players/" + ds.admSave).set({name}, {merge: true}));
         ADM.edit = null; await admLoad(); return admRender();
       }
       if (ds.admReset) {

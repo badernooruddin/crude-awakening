@@ -1,6 +1,6 @@
-# Crude Awakening on Bitbucket Pipelines.
+# Crude Awakening (Vitol build) on Bitbucket Pipelines.
 # - Every push to main (including the scheduled jobs' commits) checks the build and deploys docs/.
-# - Two custom pipelines run the scheduled jobs; add their schedules under
+# - Custom pipelines run the scheduled jobs; add their schedules under
 #   Repository settings > Pipelines > Schedules (see jobs/README.md for times).
 # Repository variables (secured): ANTHROPIC_API_KEY (or the company's Claude Code cloud settings),
 # ALERT_WEBHOOK, and whatever deploy/deploy.sh needs.
@@ -9,12 +9,15 @@ image: node:22
 definitions:
   steps:
     - step: &checks
-        name: Check build and question schedule
+        name: Check build, Day 1, schedule rules and score store
         script:
-          - BACKEND=company OUTDIR=/tmp/build python3 src/build_gh.py
-          - cmp /tmp/build/index.html docs/index.html || (echo "docs/index.html is out of date - run BACKEND=company python3 src/build_gh.py and commit" && exit 1)
+          - OUTDIR=/tmp/build python3 src/build_gh.py
+          - cmp /tmp/build/index.html docs/index.html || (echo "docs/index.html is out of date - run python3 src/build_gh.py and commit" && exit 1)
+          - node tools/check-launch.js
+          - node tools/test-sched.js
           - node tools/audit.js > /dev/null
           - node --check server/server.mjs
+          - node --no-warnings server/test_api.mjs
 
 pipelines:
   branches:
@@ -26,6 +29,13 @@ pipelines:
           script:
             - sh deploy/deploy.sh
   custom:
+    repeat-audit:
+      - step:
+          name: Publish tomorrow's set and audit it
+          max-time: 45
+          script:
+            - npm install -g @anthropic-ai/claude-code
+            - sh jobs/run.sh repeat-audit
     question-writer:
       - step:
           name: Question writer
@@ -33,10 +43,8 @@ pipelines:
           script:
             - npm install -g @anthropic-ai/claude-code
             - sh jobs/run.sh question-writer
-    repeat-audit:
+    publish-sets:
       - step:
-          name: Repeat audit
-          max-time: 45
+          name: Publish tomorrow's set (no Claude Code)
           script:
-            - npm install -g @anthropic-ai/claude-code
-            - sh jobs/run.sh repeat-audit
+            - sh jobs/run.sh publish-sets

@@ -26,7 +26,7 @@
   const LVLN = {1: "Easy", 2: "Medium", 3: "Hard", 0: "Expert"};
   async function qmeta(){
     if (ADM.qmeta) return ADM.qmeta;
-    const m = {}, put = q => { if (q && q[0] && !m[q[0]]) { const text = String(q[3] || ""), ans = String((q[4] || [])[0] || ""); m[q[0]] = {t: text, ans, d: q[1], cat: q[2], subj: SUBJECTS.filter(s => s[1].test(text + " " + ans)).map(s => s[0])}; } };
+    const m = {}, put = q => { if (q && q[0] && !m[q[0]]) { const text = String(q[3] || ""), ans = String((q[4] || [])[0] || ""); m[q[0]] = {t: text, ans, d: q[1], cat: vtCat(q[0]), subj: SUBJECTS.filter(s => s[1].test(text + " " + ans)).map(s => s[0])}; } };
     try { buildDailyBank(BANK).forEach(put); } catch (e) {}
     const items = it => { try { put(batchToDaily(it)); } catch (e) {} };
     try { [BATCH1, BATCH2].forEach(b => (b.items || []).forEach(items)); } catch (e) {}
@@ -34,7 +34,7 @@
     try { const s = await fs.collection("bank").get(); s.docs.forEach(d => ((d.data() || {}).items || []).forEach(items)); } catch (e) {}
     return (ADM.qmeta = m);
   }
-  const catName = c => (typeof DCATS === "object" && DCATS[c]) || c || "Other";
+  const catName = c => VT_CATS[c] || c || "Other";
   // Flatten every answer: {pid, day, id, ok, ms, to (timed out), j (position)}
   function answers(){
     const out = [];
@@ -187,12 +187,6 @@
     const cats = grp(x => [catName((M[x.id] || {}).cat)]), subs = grp(x => (M[x.id] || {}).subj || []).filter(r => r.n >= 5);
     h += '<p class="note" style="margin:14px 0 4px"><b>Where the group struggles</b> (lowest first)</p>' + tbl(["Category", "Answers", "Right", ""], cats.map(r => [esc(r.k), r.n, pc(r.r), bar(r.r)]));
     if (subs.length) h += '<p class="note" style="margin:10px 0 4px"><b>By subject</b> (5+ answers)</p>' + tbl(["Subject", "Answers", "Right", ""], subs.map(r => [esc(r.k), r.n, pc(r.r), bar(r.r)]));
-    // team x category
-    const teams = [...new Set(P.map(p => p.dept || "Other"))].sort(), cl = cats.map(c => c.k).sort(), tc = {};
-    all.forEach(x => { const p = P.find(y => y.id === x.pid); if (!p) return; const key = (p.dept || "Other") + "|" + catName((M[x.id] || {}).cat); const s = tc[key] = tc[key] || {n: 0, ok: 0}; s.n++; if (x.ok) s.ok++; });
-    const cell = s => { if (!s || s.n < 3) return '<span class="note">·</span>'; const r = s.ok / s.n; return '<span style="display:inline-block;min-width:34px;text-align:center;border-radius:4px;padding:1px 3px;background:' + (r >= .75 ? "#cfeee2" : r >= .55 ? "var(--panel2)" : "#f7d4d3") + '">' + Math.round(100 * r) + '</span>'; };
-    const tUsed = teams.filter(t => cl.some(c => tc[t + "|" + c]));
-    if (tUsed.length) h += '<p class="note" style="margin:14px 0 4px"><b>Teams by category</b> (% right; green 75+, red under 55; · fewer than 3 answers)</p>' + tbl(["Category"].concat(tUsed.map(esc)), cl.map(c => [esc(c)].concat(tUsed.map(t => cell(tc[t + "|" + c])))));
     // repeat topics across everyone
     let rp = 0, rok = 0, fr = 0, fok = 0, learned = 0, missedFirst = 0;
     P.forEach(p => { repeatInfo(all.filter(x => x.pid === p.id), M).forEach(x => { if (x.prev) { rp++; if (x.ok) rok++; if (!x.prev.ok) { missedFirst++; if (x.ok) learned++; } } else { fr++; if (x.ok) fok++; } }); });

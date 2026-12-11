@@ -149,7 +149,9 @@ const DAILY_NEW = [
 // Reused from Crack Spread (mainstream enough): medium and hard pools
 const REUSE_MED = ["ref04","bld10","bld16","dis09","fo01","fo08","fo09","ngl04","ngl07","cru04","cru06","ben11","der01","der02","der05","der06","der08","der13","frt02","frt03","frt08","frt11","dat01","dat03","dat04","dat12","gas01","gas02","gas03","gas04","ups04","ups08"];
 const REUSE_HARD = ["ref01","ref02","ref06","ref09","bld05","bld06","bld14","bld15","bld17","bld19","dis06","dis10","dis11","fo02","ngl05","cru02","cru13","ben01","der10","der12","frt04","frt05","dat02","ups02","ups05"];
-const CS_TO_D = {GEN:"GEO",ENT:"ENT",REF:"REF",BLD:"REF",DIS:"REF",FO:"SHP",NGL:"REF",CRU:"IND",BEN:"MKT",DER:"MKT",FRT:"SHP",DAT:"MKT",GAS:"GAS",UPS:"UPS"};
+const CS_TO_D = {GEN:"GEO",ENT:"ENT",REF:"REF",BLD:"REF",DIS:"REF",FO:"SHP",NGL:"REF",CRU:"IND",BEN:"MKT",DER:"MKT",FRT:"SHP",DAT:"MKT",GAS:"GAS",UPS:"UPS",
+  // Vitol build: the nine categories new batches are written in (see vitol_sched.js); the real category comes from vtCat()
+  TRD:"MKT",MKT:"MKT",SHP:"SHP",PRD:"REF",CRF:"REF",GLP:"GAS",FIN:"MKT",CTM:"ENT",UHG:"GEO"};
 
 function buildDailyBank(BANK){
   const by = {}; BANK.forEach(q => by[q[0]] = q);
@@ -159,6 +161,6 @@ function buildDailyBank(BANK){
   return out.map(x => { const d = fixD(x[0], x[1]); return d === x[1] ? x : [x[0], d].concat(x.slice(2)); });
 }
 // Shared batches use the unified format [id, csCat, tA, tT, dailyDiff, q, opts, expl]
-function batchToDaily(item){ return [item[0], fixD(item[0], item[4]), CS_TO_D[item[1]] || "IND", item[5], item[6], item[7]]; }
+function batchToDaily(item){ VT_RAW[item[0]] = item[1]; return [item[0], fixD(item[0], item[4]), CS_TO_D[item[1]] || "IND", item[5], item[6], item[7]]; }
 function batchToCS(item){ return [item[0], item[1], item[2], item[3], item[5], item[6], item[7]]; }
 if (typeof module !== "undefined") module.exports = {DAILY_NEW, DCATS, buildDailyBank, batchToDaily, batchToCS, CS_TO_D};
