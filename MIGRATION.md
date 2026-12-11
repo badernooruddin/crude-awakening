@@ -1,6 +1,7 @@
 # Move to company systems: checklist
 
-Plan and owners: see the Crude Awakening migration doc. This file is the technical checklist for the
+Step-by-step commands, for a person or Claude Code: `HANDOVER.md`. Plan and owners: see the Crude Awakening
+migration doc. This file is the technical checklist for the
 Vitol build (branch `vitol`). The colleague trial on GitHub carries on unchanged until cutover.
 
 Nothing is imported from the trial: the leaderboard and the question schedule both start fresh on Day 1.
@@ -8,8 +9,8 @@ The only thing carried over is the list of questions the trial has played, so th
 
 ## IT
 
-- [ ] Private Bitbucket repo `crude-awakening`; Bader mirrors the GitHub repo into it (`git clone --mirror`, `git push --mirror`),
-      then makes `vitol` the Bitbucket repo's `main` (the jobs and the pipeline work on `main`).
+- [ ] Private Bitbucket repo `crude-awakening`; the public GitHub repo is mirrored into it and `vitol` becomes its `main`
+      (commands in `HANDOVER.md`, Part A; anyone with push access to the Bitbucket repo can run them).
 - [ ] Intranet host behind company SSO, set up as in `server/README.md` (identity header set by the proxy and stripped from client requests).
       `NAME_HEADER` is worth setting: the page pre-fills each player's display name from it.
 - [ ] `ADMINS` set to the organisers' logins. Daily backup of the SQLite file (or the replacement database).

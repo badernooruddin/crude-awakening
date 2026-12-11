@@ -16,6 +16,8 @@ plays: branches `main` and `company` are untouched and still build that game. Wh
 - **Each day's set is published the evening before** (`docs/bank/sets.json`), so everyone gets the same ten
   questions and a day can never change once played.
 
+Moving it onto company systems: start with `HANDOVER.md`.
+
 | Folder | What it is |
 | --- | --- |
 | `docs/` | The website: `index.html` (built page) and `bank/` (see below) |
