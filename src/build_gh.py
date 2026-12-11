@@ -1,10 +1,18 @@
-"""Build the GitHub Pages trial of Crude Awakening -> docs/index.html
+"""Build Crude Awakening -> docs/index.html
 
-Same game as crude-awakening.html, but the Claude database + sign-in are swapped for Firebase
-(Firestore + Anonymous auth for players, Google sign-in for the organiser).
-Run python3 rebuild.py first (it writes dbq.js), then python3 build_gh.py.
+  python3 src/build_gh.py                    # company build (default): internal score store + company sign-in (server/)
+  BACKEND=firebase python3 src/build_gh.py   # old GitHub trial build: Firebase (Firestore + anonymous sign-in)
+
+Both builds run the same game and the same question schedule (Day 1 = LAUNCH).
+dbq.js (the built-in daily questions) is checked in; it was extracted from the trial page on 11 Dec 2026
+and rebuilds that page byte for byte.
 """
 import os, re, sys
+
+BACKEND = os.environ.get("BACKEND", "company")
+if BACKEND not in ("firebase", "company"): sys.exit("build_gh: BACKEND must be firebase or company")
+SRC = os.path.dirname(os.path.abspath(__file__))
+OUTDIR = os.environ.get("OUTDIR", os.path.join(SRC, "..", "docs"))
 
 LAUNCH = os.environ.get("TRIAL_LAUNCH", "2026-11-23")   # trial Day 1 (London date)
 # Organisers are defined only in firestore.rules (owner()); the page asks the database whether the
@@ -19,7 +27,7 @@ FB = {
 }
 SDK = "13.4.0"
 
-r = lambda f: open(f, encoding="utf-8").read()
+r = lambda f: open(os.path.join(SRC, f), encoding="utf-8").read()
 def must_replace(s, old, new, what):
     if old not in s: sys.exit("build_gh: couldn't find " + what)
     return s.replace(old, new, 1)
@@ -51,7 +59,8 @@ d = must_replace(d, OLD_INIT, NEW_INIT, "init block")
 d = must_replace(d, '<b>Sign in to play</b>', '<b>Can&#39;t reach the leaderboard</b>', "fail title")
 d = must_replace(d,
     'Crude Awakening needs you signed in to claude.ai, with access to this page, so your scores can go on the leaderboard. If you were sent a link, ask the organiser to invite you by email.',
-    "Couldn&#39;t connect to the leaderboard. Check your connection and reload the page. If you&#39;re on a work network or using private browsing, try another browser.",
+    "Couldn&#39;t connect to the leaderboard. Check your connection and reload the page. If you&#39;re on a work network or using private browsing, try another browser." if BACKEND == "firebase" else
+    "Couldn&#39;t reach the game server. Reload the page. If it keeps happening, tell the organiser.",
     "fail text")
 d = must_replace(d,
     'e && e.code === "invalid_argument" ? "You don\'t have permission to play here yet. Ask the organiser to invite you."',
@@ -80,7 +89,10 @@ d = must_replace(d, 'const DEPTS = ["Trading","Research","Operations","Engineeri
 # 2c) One player per name: a name already in use can't be taken by another browser (stops replaying the day
 #     under the same name from a new device); the player is pointed to device linking instead.
 _DEPT = '      if (!S.edit.dept) return toast("Pick your team.");'
-d = must_replace(d, _DEPT, _DEPT + "\n" + r("gh_unique_name.js").rstrip("\n"), "unique name")
+_UNIQ = r("gh_unique_name.js").rstrip("\n")
+if BACKEND == "company":
+    _UNIQ = must_replace(_UNIQ, "If that's you, use “Play on another phone or computer” at the bottom of the page to link this device. Otherwise pick a different name.", "Pick a different name.", "unique name text")
+d = must_replace(d, _DEPT, _DEPT + "\n" + _UNIQ, "unique name")
 
 # 2d) Horror theme + masthead with the organiser's daily note (trial build only)
 _h0, _h1 = d.find("function header(){"), d.find("function failCard(){")
@@ -317,15 +329,17 @@ ADAPTER = r'''<script src="https://www.gstatic.com/firebasejs/%(sdk)s/firebase-a
 })();
 </script>
 ''' % {"sdk": SDK, "cfg": cfg}
+if BACKEND == "company": ADAPTER = r("company_adapter.js")
 ADAPTER = ADAPTER.replace("/*ADMIN*/", r("gh_admin.js") + r("gh_insights.js"), 1)
 FOOT = '<div class="wrap" id="app"></div>\n<div id="orgfoot" style="text-align:center;font-size:12px;opacity:.55;margin:18px 0 28px"></div>\n'
 d = must_replace(d, '<div class="wrap" id="app"></div>\n', FOOT + ADAPTER, "app div")
 d = must_replace(d, '<style>', '<style>\n#orgfoot a{color:inherit}', "style tag")
 
 assert "claude.use" not in d, "Claude API still referenced"
-os.makedirs("docs", exist_ok=True)
-open("docs/index.html", "w", encoding="utf-8").write(d)
-open("docs/.nojekyll", "w").write("")
-os.makedirs("docs/bank", exist_ok=True)
-if not os.path.exists("docs/bank/index.json"): open("docs/bank/index.json", "w").write('{"batches": []}\n')
-print("docs/index.html", len(d) // 1024, "KB · LAUNCH", LAUNCH)
+if BACKEND == "company": assert "firebase" not in d.lower().replace("fbdb", ""), "Firebase still referenced in company build"
+os.makedirs(os.path.join(OUTDIR, "bank"), exist_ok=True)
+open(os.path.join(OUTDIR, "index.html"), "w", encoding="utf-8").write(d)
+if BACKEND == "firebase": open(os.path.join(OUTDIR, ".nojekyll"), "w").write("")
+ix = os.path.join(OUTDIR, "bank", "index.json")
+if not os.path.exists(ix): open(ix, "w").write('{"batches": []}\n')
+print(os.path.join(OUTDIR, "index.html"), len(d) // 1024, "KB · LAUNCH", LAUNCH, "· backend", BACKEND)

@@ -234,97 +234,135 @@ textarea.share{font-family:inherit}
 <body>
 <div class="wrap" id="app"></div>
 <div id="orgfoot" style="text-align:center;font-size:12px;opacity:.55;margin:18px 0 28px"></div>
-<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore-compat.js"></script>
 <script>
+// Company build: the game's database is the internal score store (server/server.mjs API), and
+// players are identified by the company sign-in in front of the site (no external services).
+// Provides a small Firestore-style "fs" so the organiser dashboard code (gh_admin.js, gh_insights.js)
+// runs unchanged. Live updates are polled.
 (function(){
-  if (!window.firebase) return;
-  firebase.initializeApp({apiKey:"AIzaSyBnHXmY96GrebuaN17Hwrd4gxPRjKCjDls",authDomain:"crude-awakening-trial.firebaseapp.com",projectId:"crude-awakening-trial",storageBucket:"crude-awakening-trial.firebasestorage.app",messagingSenderId:"182339202148",appId:"1:182339202148:web:22dd8f5730760103650371"});
-  const auth = firebase.auth(), fs = firebase.firestore();
-  // Log failures (no personal data) so problems players hit can be diagnosed.
+  const API = (window.CA_API || "api").replace(/\/$/, "");
+  const POLL = {players: 15000, schedule: 60000, flags: 30000, doc: 60000};
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const err = (code, message) => Object.assign(new Error(message || code), {code});
+  async function call(method, url, body){
+    let r;
+    try {
+      r = await fetch(API + url, {method, credentials: "same-origin", cache: "no-store",
+        headers: body === undefined ? {} : {"content-type": "application/json"}, body: body === undefined ? undefined : JSON.stringify(body)});
+    } catch (e) { throw err("unavailable", "network"); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw err(j.code || (r.status === 401 ? "unauthenticated" : r.status === 403 ? "permission-denied" : r.status === 404 ? "not-found" : "unavailable"), j.error);
+    return j;
+  }
+  const enc = s => encodeURIComponent(s);
+  const split = p => { const i = p.indexOf("/"); return [p.slice(0, i), p.slice(i + 1)]; };
+  const snapDoc = (id, j) => ({id, exists: !!(j && j.exists), data: () => (j && j.exists ? j.data : undefined)});
+  const snapCol = j => { const docs = (j.docs || []).map(x => ({id: x.id, data: () => x.data})); return {docs, empty: !docs.length, size: docs.length}; };
+  // Poll a read; call ok() only when the result changed (like a Firestore listener).
+  function watch(read, ms, ok, bad){
+    let last = null, stop = false, fails = 0;
+    (async function loop(){
+      while (!stop) {
+        if (!document.hidden || last === null) {
+          try { const j = await read(); const s = JSON.stringify(j); fails = 0; if (s !== last) { last = s; ok(j); } }
+          catch (e) { if (++fails === 3 && bad) bad(e); }
+        }
+        await sleep(ms);
+      }
+    })();
+    return () => { stop = true; };
+  }
+  const docRef = p => {
+    const [col, id] = split(p);
+    const u = "/doc/" + enc(col) + "/" + enc(id);
+    return {
+      id, parent: {id: col},
+      get: async () => snapDoc(id, await call("GET", u)),
+      set: (data, o) => call("PUT", u + (o && o.merge ? "?merge=1" : ""), data),
+      update: data => call("PATCH", u, data),
+      delete: () => call("DELETE", u),
+      onSnapshot: (ok, bad) => watch(() => call("GET", u), POLL.doc, j => ok(snapDoc(id, j)), bad)
+    };
+  };
+  const colRef = col => {
+    const u = "/col/" + enc(col);
+    const ref = {
+      id: col,
+      get: async () => snapCol(await call("GET", u)),
+      add: async data => { const j = await call("POST", u, data); return docRef(col + "/" + j.id); },
+      limit: () => ref,
+      onSnapshot: (ok, bad) => watch(() => call("GET", u), POLL[col] || 30000, j => ok(snapCol(j)), bad)
+    };
+    return ref;
+  };
+  const fs = {doc: docRef, collection: colRef};
+
   const logErr = (stage, e) => { try { fs.collection("errs").add({stage: String(stage).slice(0, 40), code: String(e && e.code || "").slice(0, 60), msg: String(e && e.message || e).slice(0, 200), ua: navigator.userAgent.slice(0, 200), at: Date.now()}).catch(() => {}); } catch (x) {} };
   window.addEventListener("error", e => logErr("window", e.error || e.message));
   window.addEventListener("unhandledrejection", e => logErr("promise", e.reason));
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  // Writes retry: refresh the sign-in token on auth errors, back off on network errors.
   const retry = async (stage, fn) => {
     for (let i = 0; ; i++) {
       try { return await fn(); }
       catch (e) {
         const c = e && e.code || "";
-        if (i >= 3 || !/permission-denied|unauthenticated|unavailable|deadline-exceeded|aborted|internal|resource-exhausted/.test(c)) { logErr(stage, e); throw e; }
-        if (/permission-denied|unauthenticated/.test(c)) { if (i >= 1) { logErr(stage, e); throw e; } if (auth.currentUser) await auth.currentUser.getIdToken(true).catch(() => {}); }
+        if (i >= 3 || !/unavailable/.test(c)) { logErr(stage, e); throw e; }
         await sleep(600 * (i + 1));
       }
     }
   };
-  // Firestore can't store lists inside lists; the game keeps mixHist as [[fromDate, mix], ...].
-  // Store it as [{from, mix}, ...] and convert back when reading.
-  const enc = d => (d && Array.isArray(d.mixHist)) ? Object.assign({}, d, {mixHist: d.mixHist.map(x => Array.isArray(x) ? {from: x[0], mix: x[1]} : x)}) : d;
-  const dec = d => (d && Array.isArray(d.mixHist)) ? Object.assign({}, d, {mixHist: d.mixHist.map(x => x && !Array.isArray(x) && typeof x === "object" ? [x.from, x.mix] : x)}) : d;
   const wrapDoc = ref => ({
-    set: data => retry("set " + ref.parent.id, () => ref.set(enc(data))),
-    update: patch => retry("update " + ref.parent.id, () => ref.set(enc(patch), {merge: true})),   // Claude db update = deep merge
+    set: data => retry("set " + ref.parent.id, () => ref.set(data)),
+    update: patch => retry("update " + ref.parent.id, () => ref.set(patch, {merge: true})),   // game's update = deep merge
     delete: () => ref.delete(),
-    onSnapshot: (ok, err) => ref.onSnapshot(s => ok({id: s.id, exists: s.exists, data: () => dec(s.data())}), err)
+    onSnapshot: (ok, bad) => ref.onSnapshot(ok, bad)
   });
-  // Team renamed: "Commercial" is now "Biz Dev" (older player records still store the old name)
+  // Team renamed: "Commercial" is now "Biz Dev" (older player records may still store the old name)
   const teamFix = x => (x && x.dept === "Commercial" ? Object.assign({}, x, {dept: "Biz Dev"}) : x);
   window.GH_TEAMFIX = teamFix;
   const wrapCol = ref => ({
     add: data => ref.add(data),
-    onSnapshot: (ok, err) => ref.onSnapshot(s => ok({docs: s.docs.map(x => ({id: x.id, data: () => (ref.id === "players" ? teamFix(x.data()) : x.data())}))}), err)
+    onSnapshot: (ok, bad) => ref.onSnapshot(s => ok({docs: s.docs.map(x => ({id: x.id, data: () => (ref.id === "players" ? teamFix(x.data()) : x.data())}))}), bad)
   });
-  // Extra question batches: published as static files in the repo (docs/bank/*.json) by the daily top-up,
-  // merged with any bank/* docs in Firestore. The game appends batches in (added, id) order, so past sets never change.
+  // Question batches are static files next to the page (docs/bank/*.json), written by the scheduled question job.
   const repoSkip = () => fetch("bank/skip.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : {}).then(j => setSkips(j && j.skip)).catch(() => {});
   const repoBank = () => repoSkip().then(() => fetch("bank/index.json", {cache: "no-cache"})).then(r => r.ok ? r.json() : {batches: []})
     .then(ix => Promise.all((ix.batches || []).map(f => fetch("bank/" + f).then(r => r.ok ? r.json() : null).catch(() => null))))
     .then(list => list.filter(b => b && b.id && b.added && Array.isArray(b.items))).catch(() => []);
-  const bankCol = ref => ({
-    add: data => ref.add(data),
-    onSnapshot: (ok, err) => {
-      let fileDocs = [], fsDocs = [];
-      const emit = () => ok({docs: fileDocs.concat(fsDocs)});
-      repoBank().then(list => { fileDocs = list.map(b => ({id: b.id, data: () => ({added: b.added, items: b.items})})); if (list.length) emit(); });
-      return ref.onSnapshot(s => { fsDocs = s.docs.map(x => ({id: x.id, data: () => x.data()})); emit(); }, err);
-    }
+  const bankCol = () => ({
+    add: () => Promise.reject(err("permission-denied")),
+    onSnapshot: ok => { repoBank().then(list => ok({docs: list.map(b => ({id: b.id, data: () => ({added: b.added, items: b.items})}))})); return () => {}; }
   });
-  const db = {doc: p => wrapDoc(fs.doc(p)), collection: p => p === "bank" ? bankCol(fs.collection(p)) : wrapCol(fs.collection(p))};
-  // Organiser = a Google account that passes owner() in the security rules; probe with an organiser-only read.
-  let OWNER = false;
-  const checkOwner = async u => { if (!u || u.isAnonymous) return false; try { await fs.collection("flags").limit(1).get(); return true; } catch (e) { return false; } };
+  const db = {doc: p => wrapDoc(fs.doc(p)), collection: p => p === "bank" ? bankCol() : wrapCol(fs.collection(p))};
+
+  let OWNER = false, ME = null;
   const isOwner = () => OWNER;
   window.FBDB = {
     start: async () => {
-      let u = await new Promise(res => { const off = auth.onAuthStateChanged(x => { off(); res(x); }); });
-      for (let i = 0; !u; i++) {
-        try { u = (await auth.signInAnonymously()).user; }
-        catch (e) { if (i >= 3) { logErr("signin", e); throw e; } await sleep(1000 * (i + 1)); }
+      for (let i = 0; !ME; i++) {
+        try { ME = await call("GET", "/me"); }
+        catch (e) { if (e.code === "unauthenticated" || i >= 3) { logErr("signin", e); throw e; } await sleep(1000 * (i + 1)); }
       }
-      AUTHUID = u.uid; PID = u.uid;
-      try {
-        const dv = await fs.doc("devices/" + u.uid).get();
-        if (dv.exists && dv.data().pid) PID = dv.data().pid;
-        else {
-          const own = await fs.doc("players/" + u.uid).get();
-          if (!own.exists) { const q = await fs.collection("players").where("uids", "array-contains", u.uid).limit(1).get(); if (!q.empty) PID = q.docs[0].id; }
-        }
-      } catch (e) { logErr("device", e); }
-      OWNER = await checkOwner(u);
+      OWNER = !!ME.admin;
+      window.CA_ME = ME;   // {uid, name, admin}: name comes from the company sign-in when available
       watchNotice();
-      paintOrg(u);
-      return {db, uid: PID, owner: isOwner(u)};
+      paintOrg();
+      return {db, uid: ME.uid, owner: OWNER};
     }
   };
-  let AUTHUID = null, PID = null;
-  function paintOrg(u){
+  function paintOrg(){
     const el = document.getElementById("orgfoot"); if (!el) return;
-    const link = '<a href="#" id="lnkopen">Play on another phone or computer</a><br><br>';
-    if (isOwner(u)) el.innerHTML = link + '<a href="#" id="admopen"><b>Organiser dashboard</b></a> · <a href="#" id="mrgopen">Merge duplicate players</a><br><br>Signed in as organiser · <a href="#" id="orgout">Sign out</a>';
-    else el.innerHTML = link + '<a href="#" id="orgin">Organiser sign-in</a>';
+    el.innerHTML = OWNER ? '<a href="#" id="admopen"><b>Organiser dashboard</b></a>' : "";
   }
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  function dialog(html){
+    let o = document.getElementById("lnk"); if (o) o.remove();
+    o = document.createElement("div"); o.id = "lnk";
+    o.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px";
+    o.innerHTML = '<div class="card" style="max-width:420px;width:100%;margin:0">' + html + '<button class="btn sec" id="lnkclose" style="margin-top:12px">Close</button></div>';
+    document.body.appendChild(o); return o;
+  }
+  // Players sign in with their company account, so duplicate players can't arise; merging isn't needed.
+  function openMerge(){ dialog('<b>Merge duplicate players</b><p class="note">Not needed: every player signs in with their company account, so each person has one record.</p>'); }
   // ---- Organiser dashboard (organisers only): monitoring + player/question/notice tools ----
   // Uses the game's own helpers (todayKey, addDays, streak, tally, buildDailyBank...) which are page globals.
   const ADM = {tab: "today", players: [], errs: [], flags: [], qtext: null, sort: "last", arm: null};
@@ -758,129 +796,11 @@ textarea.share{font-family:inherit}
     return h;
   }
 
-  // ---- Organiser: merge duplicate players into one record ----
-  let MRG = [];
-  const dayCount = x => Object.keys(x.days || {}).filter(k => x.days[k]).length;
-  const lastDay = x => Object.keys(x.days || {}).filter(k => x.days[k]).sort().pop() || "-";
-  async function openMerge(){
-    dialog('<b>Merge duplicate players</b><p class="note">Loading players…</p>');
-    try {
-      const s = await fs.collection("players").get();
-      MRG = s.docs.map(d => Object.assign({id: d.id}, d.data())).filter(x => x.name)
-        .sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : (a.joined || 0) - (b.joined || 0));
-      let h = '<b>Merge duplicate players</b><p class="note" style="margin:8px 0 10px">Tick every entry that is the same person (2 or more), then merge. All their days are combined into the one you keep (if two entries played the same day, the first attempt counts), the others are removed, and their browsers become that player.</p>';
-      h += '<div style="max-height:45vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 8px">' + MRG.map((x, i) =>
-        '<label style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="mrgck" data-i="' + i + '" style="width:20px;height:20px"><span><b>' + esc(x.name) + '</b> · ' + esc(x.dept || "") + '<br><span class="note">' + dayCount(x) + ' day(s) · last ' + lastDay(x) + ' · joined ' + (x.joined ? new Date(x.joined).toISOString().slice(0, 10) : "?") + '</span></span></label>').join("") + '</div>';
-      h += '<p class="note" style="margin:12px 0 6px">Keep which name and team?</p><select class="in" id="mrgkeep"><option value="">Tick entries first</option></select>';
-      h += '<button class="btn" id="mrggo" style="margin-top:10px">Merge</button><p class="note" id="mrgmsg" style="margin-top:8px"></p>';
-      dialog(h);
-    } catch (e) { logErr("merge list", e); dialog('<b>Merge duplicate players</b><p class="note">Couldn\'t load players. Check your connection.</p>'); }
-  }
-  function mrgPicked(){ return Array.from(document.querySelectorAll(".mrgck")).filter(c => c.checked).map(c => MRG[+c.dataset.i]); }
-  function mrgRefresh(){
-    const sel = document.getElementById("mrgkeep"); if (!sel) return;
-    const p = mrgPicked();
-    sel.innerHTML = p.length ? p.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + ' · ' + esc(x.dept || "") + ' (' + dayCount(x) + ' day(s), last ' + lastDay(x) + ')</option>').join("") : '<option value="">Tick entries first</option>';
-  }
-  async function doMerge(){
-    const msg = document.getElementById("mrgmsg"), btn = document.getElementById("mrggo");
-    const p = mrgPicked(), keepId = document.getElementById("mrgkeep").value;
-    if (p.length < 2 || !keepId) { msg.textContent = "Tick at least two entries."; return; }
-    const keep = p.find(x => x.id === keepId), others = p.filter(x => x.id !== keepId);
-    btn.disabled = true; msg.textContent = "Merging…";
-    try {
-      const K = (await fs.doc("players/" + keepId).get()).data() || {};
-      const days = Object.assign({}, K.days || {}), uids = new Set(K.uids || []);
-      for (const o of others) {
-        const O = (await fs.doc("players/" + o.id).get()).data() || {};
-        Object.keys(O.days || {}).forEach(k => {
-          const a = days[k], b = O.days[k]; if (!b) return;
-          // same day played twice: keep the first attempt (earliest start), so a replay never counts
-          if (!a || (b.st && (!a.st || b.st < a.st))) days[k] = b;
-        });
-        uids.add(o.id); (O.uids || []).forEach(x => uids.add(x));
-      }
-      uids.delete(keepId);
-      await retry("merge keep", () => fs.doc("players/" + keepId).update({days, uids: Array.from(uids).slice(0, 10)}));
-      for (const o of others) await retry("merge remove", () => fs.doc("players/" + o.id).delete());
-      msg.textContent = "Merged " + p.length + " entries into " + keep.name + ". Reloading…";
-      setTimeout(() => location.reload(), 900);
-    } catch (e) { btn.disabled = false; logErr("merge", e); msg.textContent = "Merge failed (" + (e && e.code || "error") + "). Nothing was removed unless the first step finished; try again."; }
-  }
-  document.addEventListener("change", e => { if (e.target && e.target.classList && e.target.classList.contains("mrgck")) mrgRefresh(); });
-
-  // ---- Link devices: one player record across browsers (anonymous sign-in is per browser) ----
-  const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const newCode = () => { const a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, x => ABC[x % ABC.length]).join(""); };
-  const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-  function dialog(html){
-    let o = document.getElementById("lnk"); if (o) o.remove();
-    o = document.createElement("div"); o.id = "lnk";
-    o.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px";
-    o.innerHTML = '<div class="card" style="max-width:420px;width:100%;margin:0">' + html + '<button class="btn sec" id="lnkclose" style="margin-top:12px">Close</button></div>';
-    document.body.appendChild(o); return o;
-  }
-  async function openLink(){
-    const mine = await fs.doc("players/" + PID).get().catch(() => null);
-    const has = mine && mine.exists && mine.data().name;
-    let h = '<b>Play on another phone or computer</b><p class="note" style="margin:8px 0 12px">Each browser starts as a new player. Link them so your scores, streak and name stay in one place.</p>';
-    if (has) h += '<p class="note" style="margin:0 0 8px"><b>On this device</b> (' + esc(mine.data().name) + '): get a code, then enter it on the other device within 15 minutes.</p><button class="btn" id="lnkget">Get a code</button><div id="lnkcode" style="font-size:28px;font-weight:800;letter-spacing:4px;text-align:center;margin:12px 0 4px"></div>';
-    h += '<p class="note" style="margin:14px 0 8px"><b>Got a code from your other device?</b> Enter it here' + (has ? '. Today\'s and past scores from this device are moved across (where that device has no score for the day), and this device\'s separate entry is removed.' : '.') + '</p><input class="in" id="lnkin" maxlength="9" autocapitalize="characters" autocomplete="off" placeholder="8-letter code" style="text-transform:uppercase;letter-spacing:3px"><button class="btn sec" id="lnkuse" style="margin-top:10px">Link this device</button><p class="note" id="lnkmsg" style="margin-top:8px"></p>';
-    dialog(h);
-  }
-  async function getCode(){
-    const box = document.getElementById("lnkcode"); box.textContent = "…";
-    try {
-      const code = newCode();
-      await retry("link create", () => fs.doc("links/" + code).set({pid: PID, exp: Date.now() + 15 * 60 * 1000}));
-      box.textContent = code.slice(0, 4) + " " + code.slice(4);
-    } catch (e) { box.textContent = ""; document.getElementById("lnkcode").insertAdjacentHTML("afterend", '<p class="note">Couldn\'t make a code. Check your connection and try again.</p>'); }
-  }
-  async function useCode(){
-    const msg = document.getElementById("lnkmsg"), btn = document.getElementById("lnkuse");
-    const code = (document.getElementById("lnkin").value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (code.length !== 8) { msg.textContent = "The code has 8 letters and numbers."; return; }
-    btn.disabled = true; msg.textContent = "Linking…";
-    try {
-      const L = await fs.doc("links/" + code).get();
-      if (!L.exists || !L.data().pid || L.data().exp < Date.now()) throw {code: "bad-code"};
-      const target = L.data().pid;
-      if (target === PID) { msg.textContent = "This device is already that player."; btn.disabled = false; return; }
-      const T = await fs.doc("players/" + target).get();
-      if (!T.exists) throw {code: "bad-code"};
-      const t = T.data(), uids = Array.isArray(t.uids) ? t.uids : [];
-      if (!uids.includes(AUTHUID)) await retry("link join", () => fs.doc("players/" + target).update({uids: uids.concat([AUTHUID]), lastLink: code}));
-      // move this device's own scores across (days the other record doesn't have), then remove the duplicate
-      const M = await fs.doc("players/" + PID).get();
-      if (M.exists && PID === AUTHUID) {
-        const md = M.data().days || {}, td = t.days || {}, add = {};
-        Object.keys(md).forEach(k => { if (md[k] && !td[k]) add[k] = md[k]; });
-        if (Object.keys(add).length) await retry("link merge", () => fs.doc("players/" + target).set({days: add}, {merge: true}));
-        await retry("link remove", () => fs.doc("players/" + PID).delete());
-      }
-      await retry("link device", () => fs.doc("devices/" + AUTHUID).set({pid: target}));
-      msg.textContent = "Linked! Reloading…"; setTimeout(() => location.reload(), 700);
-    } catch (e) {
-      btn.disabled = false;
-      msg.textContent = e && e.code === "bad-code" ? "That code isn't valid or has expired. Get a new one on your other device." : "Couldn't link. Check your connection and try again.";
-      if (!(e && e.code === "bad-code")) logErr("link", e);
-    }
-  }
-  document.addEventListener("click", async e => {
+  document.addEventListener("click", e => {
     const t = e.target && e.target.closest ? (e.target.closest("[id]") || e.target) : e.target;
-    if (t && t.id === "orgin") {
-      e.preventDefault();
-      try { await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); location.reload(); }
-      catch (x) { if (x && x.code !== "auth/popup-closed-by-user") console.warn("organiser sign-in failed", x && x.code); }
-    }
-    if (t && t.id === "orgout") { e.preventDefault(); await auth.signOut(); location.reload(); }
-    if (t && t.id === "lnkopen") { e.preventDefault(); openLink(); }
     if (t && t.id === "lnkclose") { const o = document.getElementById("lnk"); if (o) o.remove(); }
-    if (t && t.id === "lnkget") { getCode(); }
-    if (t && t.id === "lnkuse") { useCode(); }
     if (t && t.id === "mrgopen") { e.preventDefault(); openMerge(); }
     if (t && t.id === "admopen") { e.preventDefault(); openAdmin(); }
-    if (t && t.id === "mrggo") { doMerge(); }
   });
 })();
 </script>
@@ -1936,7 +1856,7 @@ function ghVerdict(n){ return n >= 10 ? "Ten out of ten. For once, the self-esti
 // points should reflect knowledge and speed only. Earlier days keep the scores they were played with.
 const GH_NOCOMBO = "2026-11-28";
 function failCard(){
-  return '<div class="card"><b>Can&#39;t reach the leaderboard</b><p class="note">Couldn&#39;t connect to the leaderboard. Check your connection and reload the page. If you&#39;re on a work network or using private browsing, try another browser.</p></div>' + rulesCard();
+  return '<div class="card"><b>Can&#39;t reach the leaderboard</b><p class="note">Couldn&#39;t reach the game server. Reload the page. If it keeps happening, tell the organiser.</p></div>' + rulesCard();
 }
 function profileView(){
   const m = me();
@@ -2108,7 +2028,7 @@ $app.addEventListener("click", async e => {
       if (!S.edit.dept) return toast("Pick your team.");
       { const nk = x => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
         const clash = Object.values(S.players).find(p => p.id !== S.uid && p.name && nk(p.name) === nk(name));
-        if (clash) { const t = document.createElement("div"); t.className = "toast"; t.style.maxWidth = "340px"; t.textContent = "“" + clash.name + "” is already playing. If that's you, use “Play on another phone or computer” at the bottom of the page to link this device. Otherwise pick a different name."; document.body.appendChild(t); setTimeout(() => t.remove(), 7000); return; } }
+        if (clash) { const t = document.createElement("div"); t.className = "toast"; t.style.maxWidth = "340px"; t.textContent = "“" + clash.name + "” is already playing. Pick a different name."; document.body.appendChild(t); setTimeout(() => t.remove(), 7000); return; } }
       try { await saveMe({name, dept: S.edit.dept}); } catch(e){ return; }
       S.view = "home"; S.edit = null; break;
     }

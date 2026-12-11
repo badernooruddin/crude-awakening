@@ -1,24 +1,28 @@
-# Crude Awakening — colleague trial
+# Crude Awakening
 
-Daily oil & gas trivia: 10 questions, 20 seconds each, new set at midnight London.
-Play: https://badernooruddin.github.io/crude-awakening/
+Daily oil & gas trivia for staff: 10 questions, 20 seconds each, a new set at midnight London time,
+daily and all-time leaderboards by player and team.
 
-This is a trial copy of the Claude-hosted game. Scores live in Firebase
-(project `crude-awakening-trial`): players sign in anonymously (name + team only),
-the organiser signs in with Google (link at the bottom of the page).
+| Folder | What it is |
+| --- | --- |
+| `docs/` | The website: `index.html` (built page) and `bank/` (question batches, retired-question list) |
+| `src/` | Page source; `python3 src/build_gh.py` builds `docs/index.html` |
+| `server/` | Score store (players, scores, organiser settings) behind company sign-in. See `server/README.md` |
+| `jobs/` | The two scheduled Claude Code jobs (new questions, repeat audit). See `jobs/README.md` |
+| `tools/` | Question tools: schedule audit, duplicate check, batch validator. See `tools/README.md` |
+| `deploy/` | Deploy step for the intranet host (filled in by IT) |
 
 ## Build
-The page is built from the main game source (`src/`, plus `dbq.js` made by the main repo's `rebuild.py`):
 
-    python3 build_gh.py          # -> docs/index.html  (TRIAL_LAUNCH=YYYY-MM-DD to change Day 1)
-    npm i jsdom && node test-gh.js
+    python3 src/build_gh.py          # -> docs/index.html (company build)
 
-## New questions
-The daily top-up (a Claude scheduled task) commits each new batch as `docs/bank/bYYYYMMDD.json`
-(`{"id", "added", "items": [...]}`) and adds the file name to `docs/bank/index.json`.
-The page loads every listed batch on open; batches are appended after the built-in questions, so
-sets already played never change.
+Commit the built `docs/index.html` with any `src/` change; the pipeline checks they match. The question
+schedule depends on Day 1 (`LAUNCH`, 23 Nov 2026) and on the order of question batches: never change
+`LAUNCH`, never edit or reorder a published `docs/bank/b*.json`, and retire questions only through
+`docs/bank/skip.json`. That keeps every past day's set unchanged.
 
-## Deploy
-- Pages serves `docs/` on `main`.
-- Security rules: `firestore.rules` (paste into Firebase console → Firestore → Rules, or `firebase deploy --only firestore:rules`).
+## History
+
+Built with Claude as a claude.ai artifact (Nov 2026), trialled with colleagues on GitHub Pages with Firebase
+from 23 Nov 2026, moved to company systems in Dec 2026 (see `MIGRATION.md`). `BACKEND=firebase` still builds
+the trial page.

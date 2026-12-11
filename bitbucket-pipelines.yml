@@ -1,0 +1,42 @@
+# Crude Awakening on Bitbucket Pipelines.
+# - Every push to main (including the scheduled jobs' commits) checks the build and deploys docs/.
+# - Two custom pipelines run the scheduled jobs; add their schedules under
+#   Repository settings > Pipelines > Schedules (see jobs/README.md for times).
+# Repository variables (secured): ANTHROPIC_API_KEY (or the company's Claude Code cloud settings),
+# ALERT_WEBHOOK, and whatever deploy/deploy.sh needs.
+image: node:22
+
+definitions:
+  steps:
+    - step: &checks
+        name: Check build and question schedule
+        script:
+          - BACKEND=company OUTDIR=/tmp/build python3 src/build_gh.py
+          - cmp /tmp/build/index.html docs/index.html || (echo "docs/index.html is out of date - run BACKEND=company python3 src/build_gh.py and commit" && exit 1)
+          - node tools/audit.js > /dev/null
+          - node --check server/server.mjs
+
+pipelines:
+  branches:
+    main:
+      - step: *checks
+      - step:
+          name: Deploy
+          deployment: production
+          script:
+            - sh deploy/deploy.sh
+  custom:
+    question-writer:
+      - step:
+          name: Question writer
+          max-time: 60
+          script:
+            - npm install -g @anthropic-ai/claude-code
+            - sh jobs/run.sh question-writer
+    repeat-audit:
+      - step:
+          name: Repeat audit
+          max-time: 45
+          script:
+            - npm install -g @anthropic-ai/claude-code
+            - sh jobs/run.sh repeat-audit
