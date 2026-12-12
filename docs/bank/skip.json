@@ -729,6 +729,76 @@
    "y261114028",
    "2026-12-12",
    "LNG as ship fuel: same subject as w261112160 (methane slip on LNG-fuelled ships) 4 days earlier"
+  ],
+  [
+   "e56",
+   "2026-12-13",
+   "IEA again 20 days after m10; OPEC MOMR cs-dat08"
+  ],
+  [
+   "x015",
+   "2026-12-13",
+   "H2S again 7 days after sour gas w261112240"
+  ],
+  [
+   "y261119013",
+   "2026-12-13",
+   "basic crude oil question day after y261118005"
+  ],
+  [
+   "cs-fo01",
+   "2026-12-13",
+   "IMO 2020 low-sulphur marine fuel again 14 days after x045 VLSFO"
+  ],
+  [
+   "cs-gas10",
+   "2026-12-13",
+   "first LNG cargo again day after h03"
+  ],
+  [
+   "x133",
+   "2026-12-13",
+   "unit stand-for clone of x135 mtpa (16 days)"
+  ],
+  [
+   "w261112096",
+   "2026-12-13",
+   "kb/d clone of e17 bpd"
+  ],
+  [
+   "x031",
+   "2026-12-13",
+   "toluene octane again after cs-bld06"
+  ],
+  [
+   "w261112162",
+   "2026-12-13",
+   "NGLs again 5 days after y261112036 Y-grade"
+  ],
+  [
+   "w261112097",
+   "2026-12-13",
+   "template clone of x116 (OPEC report name / IEA outlook name)"
+  ],
+  [
+   "w261112272",
+   "2026-12-13",
+   "Murban template clone of cs-cru08 (API/sulphur of Murban)"
+  ],
+  [
+   "y261113033",
+   "2026-12-13",
+   "propane again day after cs-ngl05"
+  ],
+  [
+   "y261115062",
+   "2026-12-13",
+   "unit stand-for clone of x135 mtpa"
+  ],
+  [
+   "y261112080",
+   "2026-12-13",
+   "MMBtu/cubic feet again after y261112079 Mcf and cs-gas09"
   ]
  ]
 }
