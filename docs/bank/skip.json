@@ -884,6 +884,41 @@
    "y261114044",
    "2026-12-18",
    "FCC unit again after x007"
+  ],
+  [
+   "w261112157",
+   "2026-12-19",
+   "jet fuel again 5 days after cs-dis13 (JFTOT)"
+  ],
+  [
+   "y261115039",
+   "2026-12-19",
+   "Iraqi crude again after cs-cru13 (Basrah) and y261113089 (Kirkuk)"
+  ],
+  [
+   "w261112239",
+   "2026-12-19",
+   "Qatar gas again 12 days after w261112223 (Pearl GTL)"
+  ],
+  [
+   "y261112006",
+   "2026-12-19",
+   "FCC unit again 2 days after x007"
+  ],
+  [
+   "w261112075",
+   "2026-12-19",
+   "template clone of cs-ben09 (crude quality, same answer medium sour)"
+  ],
+  [
+   "y261114069",
+   "2026-12-19",
+   "template clone of y261116067 (LNG plant in which country)"
+  ],
+  [
+   "w261112205",
+   "2026-12-19",
+   "template clone of x115 (based in which city) the day before; London again after x175"
   ]
  ]
 }
