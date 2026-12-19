@@ -919,6 +919,56 @@
    "w261112205",
    "2026-12-19",
    "template clone of x115 (based in which city) the day before; London again after x175"
+  ],
+  [
+   "cs-ngl05",
+   "2026-12-20",
+   "template clone of cs-der10 (in what unit is X quoted) served 2026-12-02"
+  ],
+  [
+   "y261117005",
+   "2026-12-20",
+   "template clone of w261112010 (Jamnagar, X refinery in which country) served 2026-12-13"
+  ],
+  [
+   "cs-bld02",
+   "2026-12-20",
+   "template clone of cs-bld06 (which of these blendstocks has the most/least octane X) served 2026-12-04; alkylate after m12"
+  ],
+  [
+   "y261120061",
+   "2026-12-20",
+   "methane again 12 days after w261112160 (methane slip)"
+  ],
+  [
+   "w261112282",
+   "2026-12-20",
+   "template clone of w261112216 (which company leads X LNG project) served 2026-12-10"
+  ],
+  [
+   "w261112244",
+   "2026-12-20",
+   "Kuwait answer again 6 days after y261118056"
+  ],
+  [
+   "w261112168",
+   "2026-12-20",
+   "Brent again 5 days after y261113044"
+  ],
+  [
+   "w261112019",
+   "2026-12-20",
+   "reforming again a day after w261112003; aromatics-rich clone of cs-ngl12"
+  ],
+  [
+   "w261112050",
+   "2026-12-20",
+   "template clone of x054 (X mainly used to make what) served 2026-12-10"
+  ],
+  [
+   "w261112158",
+   "2026-12-20",
+   "same answer (Diesel) as y261116089 in the same set; fuel-comparison clone of e44"
   ]
  ]
 }
