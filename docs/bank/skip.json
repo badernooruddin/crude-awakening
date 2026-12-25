@@ -1079,6 +1079,161 @@
    "cs-ref11",
    "2026-12-25",
    "Same subject (reformer catalyst) as w261112003 in the 2027-01-02 set"
+  ],
+  [
+   "x079",
+   "2026-12-26",
+   "Brent again 11 days after y261113044 (12-28); WTI in same set as w261112169"
+  ],
+  [
+   "w261112169",
+   "2026-12-26",
+   "NYMEX subject again 16 days after cs-der11 (12-23)"
+  ],
+  [
+   "y261113092",
+   "2026-12-26",
+   "Kuwait again 7 days after y261118056 (12-27)"
+  ],
+  [
+   "y261113080",
+   "2026-12-26",
+   "Norwegian gas again 8 days after y261126089 (12-25)"
+  ],
+  [
+   "y261115017",
+   "2026-12-26",
+   "heating oil/kerosene again 7 days after w261112219 (12-19)"
+  ],
+  [
+   "w261112042",
+   "2026-12-26",
+   "bunker subject a day after x050 (BAF, 12-26)"
+  ],
+  [
+   "y261115027",
+   "2026-12-26",
+   "bunker fuel handling 4 days after y261112032 (purifiers, 01-02)"
+  ],
+  [
+   "x053",
+   "2026-12-26",
+   "aromatics/BTX 4 days after y261112008 (sulfolane, 12-27)"
+  ],
+  [
+   "y261115067",
+   "2026-12-26",
+   "gas hub template clone of y261114062 (PEG, 01-01)"
+  ],
+  [
+   "w261112086",
+   "2026-12-26",
+   "shipping acronym template after y261113062 (CPP, 12-28) and y261115031 (EGCS)"
+  ],
+  [
+   "w261112093",
+   "2026-12-26",
+   "tanker acronym template after y261113062 (CPP, 12-28)"
+  ],
+  [
+   "w261112172",
+   "2026-12-26",
+   "futures-term template clone of y261115060 (tick, 12-27)"
+  ],
+  [
+   "w261112255",
+   "2026-12-26",
+   "futures-term template clone of y261115060 (tick, 12-27)"
+  ],
+  [
+   "w261112284",
+   "2026-12-26",
+   "drilling acronym template after w261112119 (TD, 12-25) and y261112084 (ROP)"
+  ],
+  [
+   "w261112068",
+   "2026-12-26",
+   "Dated Brent/BFOET a day after y261113044 (Brent, 12-28)"
+  ],
+  [
+   "x110",
+   "2026-12-26",
+   "answer LNG given away by x134 (LNG trains) in the same set"
+  ],
+  [
+   "w261112018",
+   "2026-12-26",
+   "octane/knock again 7 days after y261117010 (knock, 12-27)"
+  ],
+  [
+   "w261112027",
+   "2026-12-26",
+   "leaded petrol a day after w261112221 (100LL low lead, 01-05)"
+  ],
+  [
+   "y261116066",
+   "2026-12-26",
+   "gas hub template clone of y261114062 (PEG, 01-01); Zeebrugge after y261114066"
+  ],
+  [
+   "y261122040",
+   "2026-12-26",
+   "asphalt again 3 days after w261112217 (bitumen, 01-04)"
+  ],
+  [
+   "w261112171",
+   "2026-12-26",
+   "option-greek template clone of w261112078 (theta, 12-28)"
+  ],
+  [
+   "x087",
+   "2026-12-26",
+   "Russian oil sanctions subject 2 days after x104 (shadow fleet, 12-31)"
+  ],
+  [
+   "w261112269",
+   "2026-12-26",
+   "oxygenate ether template 2 days after w261112020 (ETBE, 01-02)"
+  ],
+  [
+   "y261113035",
+   "2026-12-26",
+   "aromatics again 10 days after y261112008 (sulfolane, 12-27)"
+  ],
+  [
+   "w261112024",
+   "2026-12-26",
+   "Renewable Fuel Standard subject 8 days after w261112022 (12-29)"
+  ],
+  [
+   "y261124071",
+   "2026-12-26",
+   "Qatar gas again 19 days after w261112223 (Pearl GTL, 12-20)"
+  ],
+  [
+   "w261112001",
+   "2026-12-26",
+   "catalytic reformer subject 2 days after w261112003 (reforming catalyst, 12-31)"
+  ],
+  [
+   "y261121098",
+   "2026-12-26",
+   "EV battery materials a day after y261121097 (LFP)"
+  ],
+  [
+   "w261112029",
+   "2026-12-26",
+   "octane/knock again 11 days after y261117010 (knock, 12-27)"
+  ],
+  [
+   "y261114011",
+   "2026-12-26",
+   "ethanol blend (E10) subject 15 days after cs-bld17 (CARBOB 10%, 12-24)"
+  ],
+  [
+   "y261125084",
+   "2026-12-26",
+   "Norwegian gas again 14 days after y261126089 (12-25), which gives the answer away"
   ]
  ]
 }
