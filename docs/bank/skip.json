@@ -1344,6 +1344,41 @@
    "y261122056",
    "2026-12-31",
    "Kuwait again after y261118056"
+  ],
+  [
+   "w261112201",
+   "2027-01-01",
+   "HFO/HSFO in same set as cs-fo06 (Hi-5)"
+  ],
+  [
+   "m01",
+   "2027-01-01",
+   "Ghawar again after cs-ups10 (Aramco gives away Saudi)"
+  ],
+  [
+   "cs-ben02",
+   "2027-01-01",
+   "Brent again 16 days after y261113044"
+  ],
+  [
+   "y261119064",
+   "2027-01-01",
+   "template clone of y261118014 (which country produces most oil in X)"
+  ],
+  [
+   "y261118027",
+   "2027-01-01",
+   "template clone of y261118014 (which country produces most oil in X)"
+  ],
+  [
+   "w261112237",
+   "2027-01-01",
+   "Bahrain again 19 days after y261117085"
+  ],
+  [
+   "y261124025",
+   "2027-01-01",
+   "HFO/HSFO again 2 days after cs-fo06"
   ]
  ]
 }
