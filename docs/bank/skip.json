@@ -1379,6 +1379,11 @@
    "y261124025",
    "2027-01-01",
    "HFO/HSFO again 2 days after cs-fo06"
+  ],
+  [
+   "cs-der02",
+   "2027-01-02",
+   "template clone of y261112019 (futures contract size) on 2026-12-31"
   ]
  ]
 }
